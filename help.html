@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Help | DeskPilot</title>
+<meta name="description" content="Fix common DeskPilot problems and find answers to common questions.">
+<meta property="og:title" content="Help | DeskPilot">
+<meta property="og:description" content="Fix common DeskPilot problems and find answers to common questions.">
+<meta name="theme-color" content="#050b33">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Lexend:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="ribbons" aria-hidden="true"><i class="a"></i><i class="b"></i><i class="c"></i></div>
+<div class="wrap">
+<nav class="nav glass" aria-label="Main">
+<a class="logo" href="index.html"><svg viewBox="0 0 34 34" aria-hidden="true"><path d="M8 5.500 28.500 15.500 17 20 12 30.500Z" fill="#0b0b12" stroke="#fff" stroke-width="3.200" stroke-linejoin="round"/></svg>DeskPilot</a>
+<div class="links"><a href="features.html">Features</a><a href="using.html">Docs</a><a href="remote.html">Remote access</a><a href="safety.html">Safety</a><a href="help.html" class=on>Help</a></div>
+<a class="btn white" href="install.html">Download</a>
+<button class="burger" aria-label="Open the menu" data-menu><span></span><span></span><span></span></button>
+</nav>
+<div class="menu" id="menu"><button class="x" aria-label="Close the menu" data-menu>&times;</button><a href="index.html">Home</a><a href="features.html">Features</a><a href="install.html">Install</a><a href="using.html">Using DeskPilot</a><a href="settings.html">Settings and tools</a><a href="remote.html">Remote access</a><a href="safety.html">Safety</a><a href="help.html">Help</a><a href="changelog.html">Changelog</a><a href="license.html">License</a>
+<a href="https://github.com/SahinurDEV/deskpilot">GitHub</a><a class="btn coral" href="install.html">Download for Windows</a></div>
+<main>
+<header class="hero left"><h1 class="rise">Something not<br>working?</h1><p class="lead rise">Run this first. It tries everything DeskPilot needs and prints a fix beside each failure.</p><div class="rise" style="max-width:420px;margin-top:22px"><div class="cmd"><code>deskpilot doctor</code><button class="copy" data-copy="deskpilot doctor">Copy</button></div></div></header><section><div class="docs"><nav class="glass side rise"><a href="install.html">Install</a><a href="using.html">Using DeskPilot</a><a href="settings.html">Settings and tools</a><a href="remote.html">Remote access</a><a href="help.html" class=on>Help</a></nav><div class="stack">
+<div class="glass card rise"><table><thead><tr><th>What happens</th><th>What to do</th></tr></thead><tr><td class="wrapok">The tools do not show in my AI app</td><td>Restart the app after deskpilot connect. It reads its MCP servers only at start.</td></tr><tr><td class="wrapok">&quot;The user took over&quot;</td><td>You touched the mouse or a key while the AI used them. Press Resume in the panel (Ctrl+Alt+D opens it).</td></tr><tr><td class="wrapok">&quot;The user stopped this session&quot;</td><td>Esc was pressed twice or Stop was used. Choose Start in the tray.</td></tr><tr><td class="wrapok">&quot;The target is covered by ...&quot;</td><td>Another window lies over the place to click. Move it, or close the notification.</td></tr><tr><td class="wrapok">needs_user</td><td>Only you can do that part: a UAC prompt, the lock screen or a CAPTCHA. Do it, then ask the AI to go on.</td></tr><tr><td class="wrapok">A changed setting has no effect</td><td>Run deskpilot stop --daemon, then restart the AI app.</td></tr><tr><td class="wrapok">Text lands in the wrong window</td><td>Typing goes to the window in front. Do not switch windows while the AI types.</td></tr><tr><td class="wrapok">It clicks beside the target in a drawing app</td><td>Ask it to set exact numbers in the app's property fields.</td></tr><tr><td class="wrapok">The remote address stopped working</td><td>A quick tunnel gets a new address at every start. Add the new one, or use a domain of your own.</td></tr></table></div>
+<div class="glass card rise"><h3>Questions</h3><table><tr><td class="wrapok">Does it cost anything?</td><td>It is free for noncommercial use. It runs on the AI app and plan you already have.</td></tr><tr><td class="wrapok">Do I need an API key?</td><td>No. DeskPilot never calls an AI service itself.</td></tr><tr><td class="wrapok">Which plan do I need?</td><td>Any plan of an app that supports local MCP servers. Remote access needs one that takes custom connectors.</td></tr><tr><td class="wrapok">Is my screen uploaded?</td><td>Only what the AI asks to see goes to your AI app's own service.</td></tr><tr><td class="wrapok">Why does it feel slow?</td><td>Most of the time is the AI thinking. Set speed to &quot;fast&quot; and ask for the whole job in one message.</td></tr><tr><td class="wrapok">Is there a Mac or Linux version?</td><td>Not yet. Both are planned.</td></tr><tr><td class="wrapok">Does it work with ChatGPT?</td><td>Not tested. Through remote access it should work with any app that follows the same MCP sign-in rules.</td></tr><tr><td class="wrapok">Can others use my remote address?</td><td>No. An address leads to one PC. Everyone runs remote access on their own PC.</td></tr><tr><td class="wrapok">Where are the logs?</td><td><code>%LOCALAPPDATA%\DeskPilot\logs</code></td></tr></table></div>
+<div class="glass card rise"><h3>Still stuck?</h3><p>Open an issue and paste what deskpilot doctor printed.</p><a class="btn coral" href="https://github.com/SahinurDEV/deskpilot/issues">Open an issue</a></div>
+</div></div></section>
+</main>
+</div>
+<footer><div class="wrap"><div class="cols">
+<div><a class="logo" href="index.html"><svg viewBox="0 0 34 34" aria-hidden="true"><path d="M8 5.500 28.500 15.500 17 20 12 30.500Z" fill="#0b0b12" stroke="#fff" stroke-width="3.200" stroke-linejoin="round"/></svg>DeskPilot</a>
+<p>Free for noncommercial use.<br>Windows 10 and 11, 64-bit. macOS and Linux are planned.</p></div>
+<div><h5>Product</h5><a href="features.html">Features</a><a href="remote.html">Remote access</a><a href="safety.html">Safety</a></div>
+<div><h5>Docs</h5><a href="install.html">Install</a><a href="using.html">Using DeskPilot</a><a href="settings.html">Settings and tools</a><a href="help.html">Help</a></div>
+<div><h5>Project</h5><a href="https://github.com/SahinurDEV/deskpilot">GitHub</a><a href="changelog.html">Changelog</a><a href="license.html">License</a></div>
+</div><small>Version 0.2.1. Heuristic safety is a seat belt, not a sandbox.</small></div></footer>
+<script src="app.js"></script>
+</body>
+</html>

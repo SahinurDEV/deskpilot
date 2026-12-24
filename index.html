@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DeskPilot: a second pointer for your PC</title>
+<meta name="description" content="DeskPilot lets Claude, Cursor or Codex operate your Windows PC with a pointer of its own, while you keep working.">
+<meta property="og:title" content="DeskPilot: a second pointer for your PC">
+<meta property="og:description" content="DeskPilot lets Claude, Cursor or Codex operate your Windows PC with a pointer of its own, while you keep working.">
+<meta name="theme-color" content="#050b33">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Lexend:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="ribbons" aria-hidden="true"><i class="a"></i><i class="b"></i><i class="c"></i></div>
+<div class="wrap">
+<nav class="nav glass" aria-label="Main">
+<a class="logo" href="index.html"><svg viewBox="0 0 34 34" aria-hidden="true"><path d="M8 5.500 28.500 15.500 17 20 12 30.500Z" fill="#0b0b12" stroke="#fff" stroke-width="3.200" stroke-linejoin="round"/></svg>DeskPilot</a>
+<div class="links"><a href="features.html">Features</a><a href="using.html">Docs</a><a href="remote.html">Remote access</a><a href="safety.html">Safety</a><a href="help.html">Help</a></div>
+<a class="btn white" href="install.html">Download</a>
+<button class="burger" aria-label="Open the menu" data-menu><span></span><span></span><span></span></button>
+</nav>
+<div class="menu" id="menu"><button class="x" aria-label="Close the menu" data-menu>&times;</button><a href="index.html">Home</a><a href="features.html">Features</a><a href="install.html">Install</a><a href="using.html">Using DeskPilot</a><a href="settings.html">Settings and tools</a><a href="remote.html">Remote access</a><a href="safety.html">Safety</a><a href="help.html">Help</a><a href="changelog.html">Changelog</a><a href="license.html">License</a>
+<a href="https://github.com/SahinurDEV/deskpilot">GitHub</a><a class="btn coral" href="install.html">Download for Windows</a></div>
+<main>
+<header class="hero"><h1 class="rise">Your PC just got<br>a second pointer.</h1><p class="lead rise">Claude, Cursor or Codex works in one window while you work in another.</p><div class="cta rise"><a class="btn coral" href="https://github.com/SahinurDEV/deskpilot/releases/latest/download/deskpilot-windows-x64.zip">Download for Windows</a>
+<a class="btn ghost" href="features.html">See how it works</a></div>
+<div class="os rise"><span><b>Windows 10 and 11</b></span><span>macOS <i class="soon">Coming soon</i></span><span>Linux <i class="soon">Coming soon</i></span></div>
+
+<div class="demo rise" id="demo" aria-label="A demonstration: the AI writes a list in one window while you work in another">
+<div class="glass chat"><h4>Your AI</h4><div class="ask" id="ask"></div>
+<div class="tick" data-t="1">Opened Notepad</div><div class="tick" data-t="2">Typed four items</div>
+<div class="tick" data-t="3">Saved list.txt to the Desktop</div></div>
+<div class="glass note"><h4>list.txt</h4><div class="paper" id="paper"><div>milk</div><div>eggs</div><div>bread</div><div>coffee</div></div></div>
+<div class="glass sheet"><h4>Budget.xlsx</h4><div class="row"><span>Rent</span><span>1,200</span></div>
+<div class="row"><span>Food</span><span>310</span></div></div>
+<div class="ptr ai" id="ai" style="left:30%;top:60%"><svg viewBox="0 0 60 60" aria-hidden="true"><path d="M13 9 51 27 30 35.500 21 54Z" fill="#0b0b12" stroke="#fff" stroke-width="5.500" stroke-linejoin="round"/></svg><b>Your AI</b></div>
+<div class="ptr you" id="you" style="left:84%;top:88%"><svg viewBox="0 0 44 44" aria-hidden="true"><path d="M8 4l26 20-12 1.500 7 13-5 2.500-7-13-9 8z" fill="#fff" stroke="#0a1550" stroke-width="2" stroke-linejoin="round"/></svg><b>You</b></div>
+</div></header>
+<section><h2 class="rise">It sees the screen, then does the job.</h2>
+<div class="grid g32">
+<div class="glass card rise"><div class="ink" style="padding:30px;margin-bottom:28px">
+<span class="frame">File menu</span><div style="display:flex;gap:20px;align-items:flex-end;margin-top:22px;flex-wrap:wrap">
+<span class="frame" style="flex:1;min-width:150px;padding:34px 22px">Text field</span><span class="frame">Save button</span></div></div>
+<h3>Reads real buttons, menus and text</h3><p>It clicks the actual element, not a guess at pixels.</p></div>
+<div class="grid">
+<div class="glass card rise"><div class="big">Under 10 ms</div><p>For a click to reach the app, on our test PC.</p></div>
+<div class="glass card rise"><h3>Whole jobs at once</h3><p>Up to 40 steps go in a single request, so it does not stop to think at each one.</p></div>
+</div></div></section>
+
+<section><h2 class="center rise">Your hand always wins.</h2>
+<div class="glass card rise"><div class="grid g3 tri">
+<div><div class="top"><span class="key">Esc</span><span class="key">Esc</span></div><h3>Press Esc twice</h3><p>The AI stops at once.</p></div>
+<div><div class="top"><span class="chip"><i></i>Paused</span></div><h3>Touch the mouse</h3><p>If the AI was using it, the AI pauses.</p></div>
+<div><div class="top"><span class="pillbtn btn quiet">Deny</span><span class="pillbtn btn teal">Allow once</span></div><h3>Risky step</h3><p>You are asked before it happens.</p></div>
+</div></div></section>
+
+<section><h2 class="rise">Running in three steps</h2>
+<p class="lead rise" style="margin:-14px 0 30px">Works with the AI app and plan you already have. No API key.</p>
+<div class="grid g3">
+<div class="glass card rise"><div class="num">1</div><h3 style="margin-top:18px">Install</h3><p>Paste one line into a terminal.</p><div class="cmd"><code>irm https://raw.githubusercontent.com/SahinurDEV/deskpilot/main/scripts/get.ps1 | iex</code><button class="copy" data-copy="irm https://raw.githubusercontent.com/SahinurDEV/deskpilot/main/scripts/get.ps1 | iex">Copy</button></div></div>
+<div class="glass card rise"><div class="num">2</div><h3 style="margin-top:18px">Connect</h3><p>One line for the AI app you use.</p><div class="cmd"><code>deskpilot connect claude-desktop</code><button class="copy" data-copy="deskpilot connect claude-desktop">Copy</button></div></div>
+<div class="glass card rise"><div class="num">3</div><h3 style="margin-top:18px">Ask</h3><p>In plain words, in your AI app.</p><div class="cmd"><code>Use deskpilot to tell me which windows are open.</code><button class="copy" data-copy="Use deskpilot to tell me which windows are open.">Copy</button></div></div>
+</div></section>
+
+<section class="center"><h2 class="rise">Give your AI a pointer.</h2>
+<p class="lead rise" style="margin:-14px auto 28px">Free for noncommercial use, on Windows 10 and 11.</p>
+<div class="cta rise"><a class="btn coral" href="https://github.com/SahinurDEV/deskpilot/releases/latest/download/deskpilot-windows-x64.zip">Download for Windows</a><a class="btn ghost" href="install.html">How to install</a></div></section>
+
+</main>
+</div>
+<footer><div class="wrap"><div class="cols">
+<div><a class="logo" href="index.html"><svg viewBox="0 0 34 34" aria-hidden="true"><path d="M8 5.500 28.500 15.500 17 20 12 30.500Z" fill="#0b0b12" stroke="#fff" stroke-width="3.200" stroke-linejoin="round"/></svg>DeskPilot</a>
+<p>Free for noncommercial use.<br>Windows 10 and 11, 64-bit. macOS and Linux are planned.</p></div>
+<div><h5>Product</h5><a href="features.html">Features</a><a href="remote.html">Remote access</a><a href="safety.html">Safety</a></div>
+<div><h5>Docs</h5><a href="install.html">Install</a><a href="using.html">Using DeskPilot</a><a href="settings.html">Settings and tools</a><a href="help.html">Help</a></div>
+<div><h5>Project</h5><a href="https://github.com/SahinurDEV/deskpilot">GitHub</a><a href="changelog.html">Changelog</a><a href="license.html">License</a></div>
+</div><small>Version 0.2.1. Heuristic safety is a seat belt, not a sandbox.</small></div></footer>
+<script src="app.js"></script>
+</body>
+</html>

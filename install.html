@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Install | DeskPilot</title>
+<meta name="description" content="Install DeskPilot on Windows 10 or 11 with one line, or download the zip.">
+<meta property="og:title" content="Install | DeskPilot">
+<meta property="og:description" content="Install DeskPilot on Windows 10 or 11 with one line, or download the zip.">
+<meta name="theme-color" content="#050b33">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Lexend:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="ribbons" aria-hidden="true"><i class="a"></i><i class="b"></i><i class="c"></i></div>
+<div class="wrap">
+<nav class="nav glass" aria-label="Main">
+<a class="logo" href="index.html"><svg viewBox="0 0 34 34" aria-hidden="true"><path d="M8 5.500 28.500 15.500 17 20 12 30.500Z" fill="#0b0b12" stroke="#fff" stroke-width="3.200" stroke-linejoin="round"/></svg>DeskPilot</a>
+<div class="links"><a href="features.html">Features</a><a href="using.html" class=on>Docs</a><a href="remote.html">Remote access</a><a href="safety.html">Safety</a><a href="help.html">Help</a></div>
+<a class="btn white" href="install.html">Download</a>
+<button class="burger" aria-label="Open the menu" data-menu><span></span><span></span><span></span></button>
+</nav>
+<div class="menu" id="menu"><button class="x" aria-label="Close the menu" data-menu>&times;</button><a href="index.html">Home</a><a href="features.html">Features</a><a href="install.html">Install</a><a href="using.html">Using DeskPilot</a><a href="settings.html">Settings and tools</a><a href="remote.html">Remote access</a><a href="safety.html">Safety</a><a href="help.html">Help</a><a href="changelog.html">Changelog</a><a href="license.html">License</a>
+<a href="https://github.com/SahinurDEV/deskpilot">GitHub</a><a class="btn coral" href="install.html">Download for Windows</a></div>
+<main>
+<header class="hero left"><h1 class="rise">Install DeskPilot</h1><p class="lead rise">One line and no developer tools. You need Windows 10 version 2004 or later, or Windows 11, 64-bit.</p></header><section><div class="docs"><nav class="glass side rise"><a href="install.html" class=on>Install</a><a href="using.html">Using DeskPilot</a><a href="settings.html">Settings and tools</a><a href="remote.html">Remote access</a><a href="help.html">Help</a></nav><div class="stack">
+<div class="glass card rise"><h3>The short way</h3>
+<p>Press <b>Win+X</b>, choose <b>Terminal</b>, paste this line and press Enter. It downloads the newest release, installs it and checks your PC. No administrator rights needed.</p>
+<div class="cmd"><code>irm https://raw.githubusercontent.com/SahinurDEV/deskpilot/main/scripts/get.ps1 | iex</code><button class="copy" data-copy="irm https://raw.githubusercontent.com/SahinurDEV/deskpilot/main/scripts/get.ps1 | iex">Copy</button></div>
+<p>At the end you should see <b>No failures.</b> A line that says FAIL has its fix beside it.</p></div>
+
+<div class="glass card rise"><h3>Or download it</h3>
+<p><a class="btn coral" href="https://github.com/SahinurDEV/deskpilot/releases/latest/download/deskpilot-windows-x64.zip" style="margin:8px 0 6px">Download for Windows</a></p>
+<p>deskpilot-windows-x64.zip, from <a href="https://github.com/SahinurDEV/deskpilot/releases/latest">GitHub Releases</a>. macOS <i class="soon">Coming soon</i> Linux <i class="soon">Coming soon</i></p>
+<div class="step" style="margin-top:22px"><div class="num">1</div><div><h3>Unpack the zip</h3><p>Right-click it and choose Extract All. In the new folder, right-click an empty place and choose Open in Terminal.</p>
+<pre>deskpilot-windows-x64
+  deskpilot.exe
+  install.ps1
+  uninstall.ps1
+  LICENSE.md</pre></div></div>
+<div class="step" style="margin-top:26px"><div class="num">2</div><div><h3>Run the installer</h3><div class="cmd"><code>powershell -ExecutionPolicy Bypass -File install.ps1</code><button class="copy" data-copy="powershell -ExecutionPolicy Bypass -File install.ps1">Copy</button></div></div></div></div>
+
+<div class="glass card rise"><h3>Then connect your AI app</h3>
+<p>Close the terminal, open a new one and run the line for your app. It backs up the app's settings and adds one entry.</p>
+<div class="cmd"><code>deskpilot connect claude-desktop</code><button class="copy" data-copy="deskpilot connect claude-desktop">Copy</button></div><div class="cmd"><code>deskpilot connect claude-code</code><button class="copy" data-copy="deskpilot connect claude-code">Copy</button></div><div class="cmd"><code>deskpilot connect cursor</code><button class="copy" data-copy="deskpilot connect cursor">Copy</button></div><div class="cmd"><code>deskpilot connect codex</code><button class="copy" data-copy="deskpilot connect codex">Copy</button></div>
+<p>Restart the app and ask:</p><div class="cmd"><code>Use deskpilot to tell me which windows are open.</code><button class="copy" data-copy="Use deskpilot to tell me which windows are open.">Copy</button></div>
+<p>A small glass notch at the top edge of the screen says <b>Ready</b> once DeskPilot runs. While the AI works it says <b>Working</b>, and a thin teal border surrounds the screen.</p></div>
+
+<div class="grid g2">
+<div class="glass card rise "><h3>If Windows warns you</h3><p>Windows may show &quot;Windows protected your PC&quot; for a program it has not seen before. If you trust where you downloaded it, choose More info, then Run anyway.</p></div>
+<div class="glass card rise "><h3>To remove it</h3><p>Run uninstall.ps1 from the unpacked folder, then delete the deskpilot entry from your AI app's MCP settings or restore the backup that connect made.</p></div>
+</div>
+
+<div class="glass card rise"><h3>The file connect changes</h3><p>Add <code>--print</code> to preview it first.</p>
+<table><tr><td class="wrapok">Claude Code</td><td><code>%USERPROFILE%\.claude.json</code></td></tr><tr><td class="wrapok">Claude Desktop</td><td><code>%APPDATA%\Claude\claude_desktop_config.json</code></td></tr><tr><td class="wrapok">Cursor</td><td><code>%USERPROFILE%\.cursor\mcp.json</code></td></tr><tr><td class="wrapok">Codex</td><td><code>%USERPROFILE%\.codex\config.toml</code></td></tr></table></div>
+</div></div></section>
+</main>
+</div>
+<footer><div class="wrap"><div class="cols">
+<div><a class="logo" href="index.html"><svg viewBox="0 0 34 34" aria-hidden="true"><path d="M8 5.500 28.500 15.500 17 20 12 30.500Z" fill="#0b0b12" stroke="#fff" stroke-width="3.200" stroke-linejoin="round"/></svg>DeskPilot</a>
+<p>Free for noncommercial use.<br>Windows 10 and 11, 64-bit. macOS and Linux are planned.</p></div>
+<div><h5>Product</h5><a href="features.html">Features</a><a href="remote.html">Remote access</a><a href="safety.html">Safety</a></div>
+<div><h5>Docs</h5><a href="install.html">Install</a><a href="using.html">Using DeskPilot</a><a href="settings.html">Settings and tools</a><a href="help.html">Help</a></div>
+<div><h5>Project</h5><a href="https://github.com/SahinurDEV/deskpilot">GitHub</a><a href="changelog.html">Changelog</a><a href="license.html">License</a></div>
+</div><small>Version 0.2.1. Heuristic safety is a seat belt, not a sandbox.</small></div></footer>
+<script src="app.js"></script>
+</body>
+</html>

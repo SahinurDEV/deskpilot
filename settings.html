@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Settings and tools | DeskPilot</title>
+<meta name="description" content="Every DeskPilot setting, the six tools your AI gets, and the commands.">
+<meta property="og:title" content="Settings and tools | DeskPilot">
+<meta property="og:description" content="Every DeskPilot setting, the six tools your AI gets, and the commands.">
+<meta name="theme-color" content="#050b33">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Lexend:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="ribbons" aria-hidden="true"><i class="a"></i><i class="b"></i><i class="c"></i></div>
+<div class="wrap">
+<nav class="nav glass" aria-label="Main">
+<a class="logo" href="index.html"><svg viewBox="0 0 34 34" aria-hidden="true"><path d="M8 5.500 28.500 15.500 17 20 12 30.500Z" fill="#0b0b12" stroke="#fff" stroke-width="3.200" stroke-linejoin="round"/></svg>DeskPilot</a>
+<div class="links"><a href="features.html">Features</a><a href="using.html" class=on>Docs</a><a href="remote.html">Remote access</a><a href="safety.html">Safety</a><a href="help.html">Help</a></div>
+<a class="btn white" href="install.html">Download</a>
+<button class="burger" aria-label="Open the menu" data-menu><span></span><span></span><span></span></button>
+</nav>
+<div class="menu" id="menu"><button class="x" aria-label="Close the menu" data-menu>&times;</button><a href="index.html">Home</a><a href="features.html">Features</a><a href="install.html">Install</a><a href="using.html">Using DeskPilot</a><a href="settings.html">Settings and tools</a><a href="remote.html">Remote access</a><a href="safety.html">Safety</a><a href="help.html">Help</a><a href="changelog.html">Changelog</a><a href="license.html">License</a>
+<a href="https://github.com/SahinurDEV/deskpilot">GitHub</a><a class="btn coral" href="install.html">Download for Windows</a></div>
+<main>
+<header class="hero left"><h1 class="rise">Settings and tools</h1><p class="lead rise">Open settings from the tray icon. After a change, run deskpilot stop --daemon and the next use picks it up.</p></header><section><div class="docs"><nav class="glass side rise"><a href="install.html">Install</a><a href="using.html">Using DeskPilot</a><a href="settings.html" class=on>Settings and tools</a><a href="remote.html">Remote access</a><a href="help.html">Help</a></nav><div class="stack">
+<div class="glass card rise"><h3>%APPDATA%\DeskPilot\config.toml</h3><pre>[motion]
+speed = &quot;normal&quot;
+
+[safety]
+work_alongside = true
+hold_mouse = false
+ask_before = [&quot;delete&quot;, &quot;send&quot;, &quot;pay&quot;, &quot;run&quot;, &quot;system&quot;, &quot;terminal&quot;,
+              &quot;unsaved&quot;, &quot;credentials&quot;, &quot;files&quot;, &quot;unsure&quot;]
+
+[panel]
+pill = true
+
+[privacy]
+blocked_apps = [&quot;keepassxc&quot;, &quot;1password&quot;]   # an example; more are blocked by default</pre></div>
+<div class="glass card rise"><h3>What each setting does</h3>
+<table><tr><td class="wrapok">speed</td><td>&quot;fast&quot; makes the pointer and typing four times quicker. &quot;slow&quot; makes them easy to follow.</td></tr><tr><td class="wrapok">work_alongside</td><td>You keep working in another window. Set it to false and any touch of yours pauses the AI.</td></tr><tr><td class="wrapok">hold_mouse</td><td>Your mouse is held still for the moment a step needs the real one, so it does not pause the AI.</td></tr><tr><td class="wrapok">ask_before</td><td>The kinds of risky steps that need your click. A kind you leave out runs without asking.</td></tr><tr><td class="wrapok">pill</td><td>The small glass notch at the top edge of the screen.</td></tr><tr><td class="wrapok">blocked_apps</td><td>Apps the AI can neither see nor touch. Password managers are blocked by default.</td></tr></table></div>
+<div class="glass card rise"><h3>The six tools your AI gets</h3>
+<table><tr><td class="wrapok">observe</td><td>Returns the screen as a list of elements, an image, or only what changed.</td></tr><tr><td class="wrapok">act</td><td>Runs 1 to 40 steps and returns the new screen. It stops at the first step that fails and says why.</td></tr><tr><td class="wrapok">annotate</td><td>Draws circles, boxes, arrows and labels. Clicks nothing.</td></tr><tr><td class="wrapok">clipboard</td><td>Reads or writes text.</td></tr><tr><td class="wrapok">next_instruction</td><td>Waits for what you type in the panel.</td></tr><tr><td class="wrapok">session</td><td>Status or stop. No tool can approve a question or resume after you took over.</td></tr></table></div>
+<div class="glass card rise"><h3>Commands</h3>
+<table><tr><td class="wrapok"><code>deskpilot connect &lt;app&gt;</code></td><td>Registers DeskPilot with an AI app.</td></tr><tr><td class="wrapok"><code>deskpilot doctor</code></td><td>Checks this PC and prints a fix for each failure.</td></tr><tr><td class="wrapok"><code>deskpilot remote</code></td><td>Lets a paired AI app reach this PC.</td></tr><tr><td class="wrapok"><code>deskpilot pause</code></td><td>Makes the AI wait.</td></tr><tr><td class="wrapok"><code>deskpilot stop</code></td><td>Ends every AI session.</td></tr><tr><td class="wrapok"><code>deskpilot bench</code></td><td>Measures speed on this PC.</td></tr></table></div>
+</div></div></section>
+</main>
+</div>
+<footer><div class="wrap"><div class="cols">
+<div><a class="logo" href="index.html"><svg viewBox="0 0 34 34" aria-hidden="true"><path d="M8 5.500 28.500 15.500 17 20 12 30.500Z" fill="#0b0b12" stroke="#fff" stroke-width="3.200" stroke-linejoin="round"/></svg>DeskPilot</a>
+<p>Free for noncommercial use.<br>Windows 10 and 11, 64-bit. macOS and Linux are planned.</p></div>
+<div><h5>Product</h5><a href="features.html">Features</a><a href="remote.html">Remote access</a><a href="safety.html">Safety</a></div>
+<div><h5>Docs</h5><a href="install.html">Install</a><a href="using.html">Using DeskPilot</a><a href="settings.html">Settings and tools</a><a href="help.html">Help</a></div>
+<div><h5>Project</h5><a href="https://github.com/SahinurDEV/deskpilot">GitHub</a><a href="changelog.html">Changelog</a><a href="license.html">License</a></div>
+</div><small>Version 0.2.1. Heuristic safety is a seat belt, not a sandbox.</small></div></footer>
+<script src="app.js"></script>
+</body>
+</html>

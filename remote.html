@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Remote access | DeskPilot</title>
+<meta name="description" content="Use your PC from the Claude app on your phone: DeskPilot as a connector, paired with a click on the PC.">
+<meta property="og:title" content="Remote access | DeskPilot">
+<meta property="og:description" content="Use your PC from the Claude app on your phone: DeskPilot as a connector, paired with a click on the PC.">
+<meta name="theme-color" content="#050b33">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Lexend:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="ribbons" aria-hidden="true"><i class="a"></i><i class="b"></i><i class="c"></i></div>
+<div class="wrap">
+<nav class="nav glass" aria-label="Main">
+<a class="logo" href="index.html"><svg viewBox="0 0 34 34" aria-hidden="true"><path d="M8 5.500 28.500 15.500 17 20 12 30.500Z" fill="#0b0b12" stroke="#fff" stroke-width="3.200" stroke-linejoin="round"/></svg>DeskPilot</a>
+<div class="links"><a href="features.html">Features</a><a href="using.html">Docs</a><a href="remote.html" class=on>Remote access</a><a href="safety.html">Safety</a><a href="help.html">Help</a></div>
+<a class="btn white" href="install.html">Download</a>
+<button class="burger" aria-label="Open the menu" data-menu><span></span><span></span><span></span></button>
+</nav>
+<div class="menu" id="menu"><button class="x" aria-label="Close the menu" data-menu>&times;</button><a href="index.html">Home</a><a href="features.html">Features</a><a href="install.html">Install</a><a href="using.html">Using DeskPilot</a><a href="settings.html">Settings and tools</a><a href="remote.html">Remote access</a><a href="safety.html">Safety</a><a href="help.html">Help</a><a href="changelog.html">Changelog</a><a href="license.html">License</a>
+<a href="https://github.com/SahinurDEV/deskpilot">GitHub</a><a class="btn coral" href="install.html">Download for Windows</a></div>
+<main>
+<header class="hero left"><h1 class="rise">Use your PC from<br>your phone</h1><p class="lead rise">Turn on remote access and DeskPilot becomes a connector for the Claude app on your phone, or claude.ai in any browser.</p></header><section><div class="docs"><nav class="glass side rise"><a href="install.html">Install</a><a href="using.html">Using DeskPilot</a><a href="settings.html">Settings and tools</a><a href="remote.html" class=on>Remote access</a><a href="help.html">Help</a></nav><div class="stack">
+<div class="grid g2">
+<div class="glass card rise"><h3>One command</h3><div class="cmd"><code>deskpilot remote</code><button class="copy" data-copy="deskpilot remote">Copy</button></div><p>Off unless you run this command. It needs <code>cloudflared</code>, a free tunnel program:</p><div class="cmd"><code>winget install Cloudflare.cloudflared</code><button class="copy" data-copy="winget install Cloudflare.cloudflared">Copy</button></div>
+<p>Each person runs it on their own PC and gets their own address. Nothing passes through a server of this project.</p></div>
+<div class="rise"><div class="phone"><div class="scr"><div class="bub me">On my PC, open Notepad and write a shopping list.</div><div class="bub ai">Opening Notepad now.</div><div class="bub ai">Done. It is saved on the Desktop as list.txt.</div><div class="inp">Message</div></div></div></div>
+</div>
+
+<div class="glass card rise"><h3>Pair once, with a click on the PC</h3>
+<div class="grid g2" style="margin:20px 0 26px">
+<div class="ink center" style="padding:26px"><p>In the browser</p><div class="code4">48 21</div><p style="margin:0">Confirm on your PC</p></div>
+<div class="ink center" style="padding:26px"><p>On your PC: Remote access</p><div class="code4">48 21</div><span class="pillbtn btn quiet" style="padding:9px 22px">Deny</span> <span class="pillbtn btn teal" style="padding:9px 22px">Allow</span></div>
+</div>
+<div class="step"><div class="num">1</div><div><h3>Start it</h3><p>Run deskpilot remote. It prints an address that ends in /mcp.</p></div></div>
+<div class="step" style="margin-top:18px"><div class="num">2</div><div><h3>Add the address</h3><p>In Claude: Settings, Connectors, Add custom connector. Paste the address, then press Connect.</p></div></div>
+<div class="step" style="margin-top:18px"><div class="num">3</div><div><h3>Compare the codes</h3><p>If both show the same four digits, click Allow on the PC. No program can click it for you.</p></div></div></div>
+
+<div class="glass card rise"><h3>An address that stays</h3>
+<p>The quick way gives a new address at every start. With a domain whose DNS is at Cloudflare (the free plan is enough), add a public hostname to a tunnel that points to <code>http://127.0.0.1:47821</code>, then run:</p>
+<div class="cmd"><code>deskpilot remote --url https://pc.your-domain.example</code><button class="copy" data-copy="deskpilot remote --url https://pc.your-domain.example">Copy</button></div>
+<p>No server or VPS is needed, and you pair only once.</p></div>
+
+<div class="glass card rise"><h3>What changes when you are away</h3>
+<table><tr><td class="wrapok">Questions wait for a click on the PC</td><td>Nobody there means the answer is no after 60 seconds. Risky steps do not go through.</td></tr><tr><td class="wrapok">Any key pressed on the PC pauses the AI</td><td>Only the panel on the PC can resume it.</td></tr><tr><td class="wrapok">The PC must be on, signed in and unlocked</td><td>A locked screen cannot be seen or operated.</td></tr><tr><td class="wrapok">New apps can pair for 15 minutes</td><td>After that, restart the command. A paired app stays paired for 30 days after its last use.</td></tr></table></div>
+
+<div class="glass card warn rise"><h3>Know this before you turn it on</h3>
+<p style="color:#fff">Whoever is paired can see your screen and use your mouse and keyboard. Protect that Claude account like the PC itself, and never click Allow on a question you did not start. Screenshots and screen text travel through the tunnel provider and to the AI provider.</p></div>
+
+<div class="glass card rise"><h3>To turn it off</h3><p>Press Ctrl+C in that terminal. To make every app pair again, run:</p><div class="cmd"><code>deskpilot remote --forget</code><button class="copy" data-copy="deskpilot remote --forget">Copy</button></div></div>
+</div></div></section>
+</main>
+</div>
+<footer><div class="wrap"><div class="cols">
+<div><a class="logo" href="index.html"><svg viewBox="0 0 34 34" aria-hidden="true"><path d="M8 5.500 28.500 15.500 17 20 12 30.500Z" fill="#0b0b12" stroke="#fff" stroke-width="3.200" stroke-linejoin="round"/></svg>DeskPilot</a>
+<p>Free for noncommercial use.<br>Windows 10 and 11, 64-bit. macOS and Linux are planned.</p></div>
+<div><h5>Product</h5><a href="features.html">Features</a><a href="remote.html">Remote access</a><a href="safety.html">Safety</a></div>
+<div><h5>Docs</h5><a href="install.html">Install</a><a href="using.html">Using DeskPilot</a><a href="settings.html">Settings and tools</a><a href="help.html">Help</a></div>
+<div><h5>Project</h5><a href="https://github.com/SahinurDEV/deskpilot">GitHub</a><a href="changelog.html">Changelog</a><a href="license.html">License</a></div>
+</div><small>Version 0.2.1. Heuristic safety is a seat belt, not a sandbox.</small></div></footer>
+<script src="app.js"></script>
+</body>
+</html>

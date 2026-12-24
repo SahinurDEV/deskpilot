@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Safety | DeskPilot</title>
+<meta name="description" content="DeskPilot asks before risky steps, never reads passwords, and stops when you press Esc twice. What it does and does not protect.">
+<meta property="og:title" content="Safety | DeskPilot">
+<meta property="og:description" content="DeskPilot asks before risky steps, never reads passwords, and stops when you press Esc twice. What it does and does not protect.">
+<meta name="theme-color" content="#050b33">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Lexend:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="ribbons" aria-hidden="true"><i class="a"></i><i class="b"></i><i class="c"></i></div>
+<div class="wrap">
+<nav class="nav glass" aria-label="Main">
+<a class="logo" href="index.html"><svg viewBox="0 0 34 34" aria-hidden="true"><path d="M8 5.500 28.500 15.500 17 20 12 30.500Z" fill="#0b0b12" stroke="#fff" stroke-width="3.200" stroke-linejoin="round"/></svg>DeskPilot</a>
+<div class="links"><a href="features.html">Features</a><a href="using.html">Docs</a><a href="remote.html">Remote access</a><a href="safety.html" class=on>Safety</a><a href="help.html">Help</a></div>
+<a class="btn white" href="install.html">Download</a>
+<button class="burger" aria-label="Open the menu" data-menu><span></span><span></span><span></span></button>
+</nav>
+<div class="menu" id="menu"><button class="x" aria-label="Close the menu" data-menu>&times;</button><a href="index.html">Home</a><a href="features.html">Features</a><a href="install.html">Install</a><a href="using.html">Using DeskPilot</a><a href="settings.html">Settings and tools</a><a href="remote.html">Remote access</a><a href="safety.html">Safety</a><a href="help.html">Help</a><a href="changelog.html">Changelog</a><a href="license.html">License</a>
+<a href="https://github.com/SahinurDEV/deskpilot">GitHub</a><a class="btn coral" href="install.html">Download for Windows</a></div>
+<main>
+<header class="hero left"><h1 class="rise">It asks first.<br>You decide.</h1><p class="lead rise">Before a risky step DeskPilot shows its own question on your screen. Only your real click answers it, and no answer in 60 seconds means no.</p></header>
+<section><div class="glass dialog rise"><h3><span class="chip" style="padding:0;border:0;background:none"><i></i></span> DeskPilot needs your approval</h3>
+<p style="color:#fff;font-size:19px;margin-top:14px">Click &quot;Send&quot; in Gmail</p><p>No answer in 60 seconds means no.</p>
+<div class="acts"><span class="pillbtn btn quiet">Deny</span><span class="pillbtn btn teal">Allow once</span></div></div></section>
+<section><h2 class="rise">Ten kinds of step that ask</h2><div class="glass card rise"><table><tr><td class="wrapok">delete</td><td>Delete, Discard, Empty Recycle Bin</td></tr><tr><td class="wrapok">send</td><td>Send, Post, Publish, Share</td></tr><tr><td class="wrapok">pay</td><td>Buy, Pay, Order, Subscribe</td></tr><tr><td class="wrapok">run</td><td>Install, Run, opening a program file</td></tr><tr><td class="wrapok">system</td><td>Windows settings and permissions</td></tr><tr><td class="wrapok">terminal</td><td>Typing into a terminal or the Run box</td></tr><tr><td class="wrapok">unsaved</td><td>Closing a window with unsaved work</td></tr><tr><td class="wrapok">credentials</td><td>A password field, Sign in</td></tr><tr><td class="wrapok">files</td><td>Moving files in Explorer</td></tr><tr><td class="wrapok">unsure</td><td>A click it cannot judge by name</td></tr></table>
+<p style="margin-top:18px">You choose which kinds are asked with <a href="settings.html">ask_before</a>.</p></div></section>
+<section><h2 class="rise">What it never does</h2><div class="grid g2">
+<div class="glass card rise "><h3>Read passwords</h3><p>Password fields are never read, and password managers are blocked by default.</p></div>
+<div class="glass card rise "><h3>Get past Windows</h3><p>UAC prompts, the lock screen and administrator windows are out of reach.</p></div>
+<div class="glass card rise "><h3>Solve CAPTCHAs</h3><p>Those are for you. It stops and says so.</p></div>
+<div class="glass card rise "><h3>Send your data</h3><p>No telemetry. The log keeps steps and answers, never typed text or screenshots.</p></div>
+</div></section>
+<section><div class="glass card warn rise"><h3>A seat belt, not a sandbox</h3>
+<p style="color:#fff">Risk is judged by the name and kind of the thing being clicked. Rules like that can miss a vague button or harmful text in an ordinary field. A model can also be fooled by what it reads on screen. Watch what it does, and do not leave it alone with accounts that matter.</p></div></section>
+
+</main>
+</div>
+<footer><div class="wrap"><div class="cols">
+<div><a class="logo" href="index.html"><svg viewBox="0 0 34 34" aria-hidden="true"><path d="M8 5.500 28.500 15.500 17 20 12 30.500Z" fill="#0b0b12" stroke="#fff" stroke-width="3.200" stroke-linejoin="round"/></svg>DeskPilot</a>
+<p>Free for noncommercial use.<br>Windows 10 and 11, 64-bit. macOS and Linux are planned.</p></div>
+<div><h5>Product</h5><a href="features.html">Features</a><a href="remote.html">Remote access</a><a href="safety.html">Safety</a></div>
+<div><h5>Docs</h5><a href="install.html">Install</a><a href="using.html">Using DeskPilot</a><a href="settings.html">Settings and tools</a><a href="help.html">Help</a></div>
+<div><h5>Project</h5><a href="https://github.com/SahinurDEV/deskpilot">GitHub</a><a href="changelog.html">Changelog</a><a href="license.html">License</a></div>
+</div><small>Version 0.2.1. Heuristic safety is a seat belt, not a sandbox.</small></div></footer>
+<script src="app.js"></script>
+</body>
+</html>
