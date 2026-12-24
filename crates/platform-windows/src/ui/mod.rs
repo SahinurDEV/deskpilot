@@ -20,7 +20,7 @@ use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
-use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
@@ -54,6 +54,9 @@ const ID_DENY: u32 = 8;
 const ID_SETTINGS: u32 = 9;
 const ID_QUIT: u32 = 10;
 const ID_VOICE: u32 = 11;
+const ID_OPEN: u32 = 12;
+/// The small sign at the top of the screen while the panel is closed.
+const PILL_SIZE: (i32, i32) = (118, 28);
 
 /// Never drawn by the overlay itself; Windows makes it transparent.
 const CLEAR: COLORREF = rgb(1, 2, 3);
@@ -185,6 +188,8 @@ impl Panel {
             let _ = tx.send(created);
             if ready {
                 register_shortcut(&shortcut);
+                // Shows the pill from the start.
+                refresh();
                 message_loop();
             }
         });
@@ -435,6 +440,10 @@ fn pressed(id: u32) {
             model().panel_open = false;
             refresh();
         }
+        ID_OPEN => {
+            model().panel_open = true;
+            refresh();
+        }
         ID_VOICE => {
             if model().voice.is_some() {
                 stop_voice();
@@ -659,20 +668,32 @@ fn refresh() {
         unsafe { SetTimer(Some(hwnd(windows.panel)), TIMER_EXPIRE, wait, None) };
     }
 
-    if panel_open {
-        if !is_visible(windows.panel) {
-            let (w, h) = (PANEL_SIZE.0 * scale / 100, PANEL_SIZE.1 * scale / 100);
-            let left = monitor.left + (monitor.width() - w) / 2;
-            let top = monitor.top + 8 * scale / 100;
-            place(windows.panel, Rect::new(left, top, left + w, top + h), true);
+    // Open, the panel; closed, a small pill that says the program is there.
+    let size = if panel_open { PANEL_SIZE } else { PILL_SIZE };
+    let (w, h) = (size.0 * scale / 100, size.1 * scale / 100);
+    let left = monitor.left + (monitor.width() - w) / 2;
+    let top = monitor.top + 8 * scale / 100;
+    let want = Rect::new(left, top, left + w, top + h);
+    let mut now = RECT::default();
+    // SAFETY: `now` lives through the call; the window belongs to this thread.
+    let _ = unsafe { GetWindowRect(hwnd(windows.panel), &mut now) };
+    let same_size = now.right - now.left == w && now.bottom - now.top == h;
+    if !is_visible(windows.panel) || !same_size {
+        // SAFETY: the window takes ownership of the region. Without a region
+        // the panel has the round corners Windows gives it.
+        unsafe {
+            let shape = (!panel_open).then(|| CreateRoundRectRgn(0, 0, w + 1, h + 1, h, h));
+            SetWindowRgn(hwnd(windows.panel), shape, true);
         }
-        register_panel_buttons(windows.panel);
-        // SAFETY: the window belongs to this thread.
-        let _ = unsafe { InvalidateRect(Some(hwnd(windows.panel)), None, false) };
-    } else {
-        physical::set_buttons(windows.panel, &[]);
-        place(windows.panel, Rect::default(), false);
+        place(windows.panel, want, true);
     }
+    if panel_open {
+        register_panel_buttons(windows.panel);
+    } else {
+        physical::set_buttons(windows.panel, &[(ID_OPEN, want)]);
+    }
+    // SAFETY: the window belongs to this thread.
+    let _ = unsafe { InvalidateRect(Some(hwnd(windows.panel)), None, false) };
 
     if let Some(text) = question {
         if !is_visible(windows.question) {
@@ -795,12 +816,40 @@ fn draw_button(canvas: &Canvas, area: &Rect, label: &str, color: COLORREF, scale
     canvas.text(label, area, text, false);
 }
 
+/// The closed panel: a light and one word.
+fn paint_pill(canvas: &Canvas, area: &Rect, light: Light, listening: bool, scale: i32) {
+    let s = |v: i32| v * scale / 100;
+    let (_, color) = describe(light);
+    let word = match light {
+        _ if listening => "Listening",
+        Light::Idle => "Ready",
+        Light::Active => "Working",
+        Light::Paused => "Paused",
+        Light::Stopped => "Stopped",
+    };
+    canvas.fill(area, ground());
+    let middle = area.bottom / 2;
+    let dot = Rect::new(s(14), middle - s(5), s(24), middle + s(5));
+    canvas.round(&dot, color, s(10));
+    let text = TextStyle {
+        bold: true,
+        ..style(s(13), TEXT)
+    };
+    let line = Rect::new(s(32), 0, area.right - s(10), area.bottom);
+    canvas.text(word, &line, text, false);
+}
+
 fn paint_panel(window: HWND, canvas: &Canvas, area: &Rect) {
-    let (light, step) = {
+    let (light, step, open, listening) = {
         let m = model();
-        (m.light, m.step.clone())
+        let listening = m.voice.as_ref().is_some_and(|v| v.dictating);
+        (m.light, m.step.clone(), m.panel_open, listening)
     };
     let scale = scale_of(window);
+    if !open {
+        paint_pill(canvas, area, light, listening, scale);
+        return;
+    }
     let s = |v: i32| v * scale / 100;
     let (status, color) = describe(light);
     canvas.fill(area, ground());
@@ -811,7 +860,6 @@ fn paint_panel(window: HWND, canvas: &Canvas, area: &Rect) {
     };
     let right = area.right - s(16);
     canvas.text(status, &Rect::new(s(34), s(10), right, s(34)), title, false);
-    let listening = model().voice.as_ref().is_some_and(|v| v.dictating);
     let step = if listening {
         "Listening. Speak; it is sent when you pause."
     } else if step.is_empty() {

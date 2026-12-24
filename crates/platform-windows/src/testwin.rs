@@ -8,7 +8,9 @@ use dp_core::{Error, Result};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError, mpsc};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
-use windows::Win32::Graphics::Gdi::{COLOR_WINDOW, HBRUSH};
+use windows::Win32::Graphics::Gdi::{
+    COLOR_WINDOW, CreateRectRgn, DeleteObject, GDI_REGION_TYPE, GetWindowRgn, HBRUSH,
+};
 use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, w};
@@ -144,7 +146,8 @@ impl Drop for TestWindow {
 }
 
 /// Visible windows of our own kind that belong to a process: its panel,
-/// question and overlay.
+/// question and overlay. The small pill that the closed panel shrinks to is
+/// not counted; it is the only one with a shape of its own.
 pub fn tool_windows(pid: u32) -> Vec<(WindowId, Rect)> {
     let class = HSTRING::from(format!("{}Window", dp_core::product::NAME));
     let mut found = Vec::new();
@@ -158,6 +161,7 @@ pub fn tool_windows(pid: u32) -> Vec<(WindowId, Rect)> {
             if crate::desktop::pid_of(window) == pid
                 && IsWindowVisible(window).as_bool()
                 && GetWindowRect(window, &mut r).is_ok()
+                && !has_shape(window)
             {
                 let area = Rect::new(r.left, r.top, r.right, r.bottom);
                 found.push((window.0 as WindowId, area));
@@ -165,6 +169,17 @@ pub fn tool_windows(pid: u32) -> Vec<(WindowId, Rect)> {
         }
     }
     found
+}
+
+fn has_shape(window: HWND) -> bool {
+    // SAFETY: the region is created and deleted here; the call only copies
+    // the window's shape into it.
+    unsafe {
+        let region = CreateRectRgn(0, 0, 0, 0);
+        let kind = GetWindowRgn(window, region);
+        let _ = DeleteObject(region.into());
+        kind != GDI_REGION_TYPE(0)
+    }
 }
 
 /// Posts a message to a window, as any program can.

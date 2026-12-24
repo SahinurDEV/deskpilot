@@ -133,7 +133,8 @@ Good to know:
 | --- | --- |
 | Stop everything at once | Press `Esc` twice |
 | Pause, resume, stop | The panel, or the tray icon |
-| Show or hide the panel | `Ctrl+Alt+D` |
+| See what the AI is doing | The small glass pill at the top of the screen: Ready, Working, Paused or Stopped |
+| Open the panel | Click the pill, or `Ctrl+Alt+D`; **Hide** shrinks it to the pill again |
 | Give the next instruction | Type it in the panel, or speak (below) |
 | Allow the AI again after a stop | Tray icon, **Start** |
 
