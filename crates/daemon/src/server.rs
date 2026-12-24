@@ -102,7 +102,12 @@ pub async fn run(pipe_name: String, config: Config, paths: Paths) -> dp_core::Re
 
     let (actions, user_actions) = std::sync::mpsc::channel();
     let hidden = std::env::var_os(product::ENV_VISIBLE).is_none();
-    let panel = Arc::new(Panel::start(&config.panel.shortcut, hidden, actions)?);
+    let panel = Arc::new(Panel::start(
+        &config.panel.shortcut,
+        config.panel.pill,
+        hidden,
+        actions,
+    )?);
     let ui: Arc<dyn Ui> = panel;
     let safety = Safety::new(Arc::clone(&ui), &config.safety);
     safety.install_hooks()?;

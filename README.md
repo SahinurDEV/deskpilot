@@ -7,8 +7,8 @@ Cursor or Codex) to your Windows PC. You say what you want in plain words;
 the AI looks at the screen, clicks, types and points things out, with a
 pointer of its own, while you watch and can stop it at any moment.
 
-- **No extra subscription and no API key.** DeskPilot is a small free
-  program on your PC. The thinking is done by the AI app you already use,
+- **No extra subscription and no API key.** DeskPilot is a small program on
+  your PC, free for noncommercial use. The thinking is done by the AI app you already use,
   on the plan you already have.
 - **Private.** No telemetry, no network port. DeskPilot itself sends nothing
   anywhere; your AI app sees only the screen content it asks for.
@@ -36,6 +36,7 @@ pointer of its own, while you watch and can stop it at any moment.
 8. [Questions](#8-questions)
 9. [Remove](#9-remove)
 10. [For developers](#10-for-developers)
+11. [License](#11-license)
 
 More detail: [Connect](docs/CONNECT.md) · [Use](docs/USAGE.md) ·
 [Troubleshooting](docs/TROUBLESHOOTING.md)
@@ -166,6 +167,9 @@ work_alongside = true  # false: any touch of mouse or keyboard pauses the AI
 hold_mouse = false     # true: your mouse is held still for the moment a step needs the real one
 ask_before = ["delete", "send", "pay", "run", "system", "terminal", "unsaved", "credentials", "files", "unsure"]
 
+[panel]
+pill = true            # false: nothing shows while the panel is closed
+
 [privacy]
 blocked_apps = ["keepassxc", "1password"]   # never shown to or operated by the AI
 ```
@@ -176,6 +180,7 @@ blocked_apps = ["keepassxc", "1password"]   # never shown to or operated by the 
 | `work_alongside` | You keep working in another window while the AI works. |
 | `hold_mouse` | Stops your mouse movement from pausing the AI during real-mouse steps. `Esc` twice still stops it. |
 | `ask_before` | The kinds of risky steps that need your click. A kind you leave out runs without asking. |
+| `pill` | The small glass pill at the top of the screen. Turn it off if it is in your way; the tray icon and `Ctrl+Alt+D` still open the panel. |
 | `blocked_apps` | Apps the AI can neither see nor touch. Password managers and banking apps are blocked by default. |
 
 Every setting, with its default, is listed in the file itself. All of them
@@ -200,7 +205,8 @@ are explained in [docs/USAGE.md](docs/USAGE.md).
 
 ## 8. Questions
 
-**Does it cost anything?** DeskPilot is free. It uses the AI app and plan
+**Does it cost anything?** DeskPilot is free for noncommercial use (see
+[License](#11-license)). It uses the AI app and plan
 you already have; the screen content the AI reads counts towards that plan's
 normal usage.
 
@@ -323,3 +329,25 @@ telemetry.
   stays out until it can be done properly.
 - Invalidate the element cache from UI Automation events instead of reading
   the list afresh.
+
+## 11. License
+
+DeskPilot is source-available under the
+[PolyForm Noncommercial License 1.0.0](LICENSE.md).
+
+- **You may** use, study, change and share it for any noncommercial purpose:
+  personal use, hobby projects, research, education, charities and public
+  institutions.
+- **You may not** use it, or anything built from it, for a commercial
+  purpose. That includes selling it, offering it as a paid service, and
+  using it inside a business.
+- **Commercial use** needs a separate licence from the copyright holder, who
+  keeps all rights to license DeskPilot commercially. Open an issue to ask.
+- When you share it, keep the licence and the copyright notice with it.
+- **Contributions:** by sending a change you agree that the copyright holder
+  may also license your contribution under other terms, including commercial
+  ones.
+
+This is a summary. The [licence text](LICENSE.md) is what counts. The
+libraries DeskPilot is built with keep their own
+licences.

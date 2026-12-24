@@ -152,12 +152,16 @@ impl Default for SafetyConfig {
 pub struct PanelConfig {
     /// Shows or hides the panel.
     pub shortcut: String,
+    /// While the panel is closed, a small pill at the top of the screen
+    /// shows that the program runs and what the AI is doing.
+    pub pill: bool,
 }
 
 impl Default for PanelConfig {
     fn default() -> Self {
         Self {
             shortcut: "ctrl+alt+d".into(),
+            pill: true,
         }
     }
 }
@@ -344,6 +348,7 @@ impl Config {
 
 [panel]
 # shortcut = \"ctrl+alt+d\"
+# pill = true               # false: nothing shows while the panel is closed
 
 [daemon]
 # idle_exit_secs = 600      # exit after this long without connections; 0 = never

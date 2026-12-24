@@ -79,6 +79,8 @@ struct Model {
     hide_from_capture: bool,
     /// Set while the user dictates an instruction.
     voice: Option<Voice>,
+    /// The closed panel stays on screen as a small pill.
+    pill: bool,
 }
 
 struct Voice {
@@ -117,6 +119,7 @@ static MODEL: Mutex<Model> = Mutex::new(Model {
     actions: None,
     hide_from_capture: true,
     voice: None,
+    pill: true,
 });
 static ANSWERED: Condvar = Condvar::new();
 /// The window to tell where the agent's pointer goes; 0 while the pointer
@@ -168,6 +171,7 @@ impl Panel {
     /// Creates the windows. User actions arrive through `actions`.
     pub fn start(
         shortcut: &str,
+        pill: bool,
         hide_from_capture: bool,
         actions: Sender<UserAction>,
     ) -> Result<Self> {
@@ -180,6 +184,7 @@ impl Panel {
             let mut model = model();
             model.actions = Some(actions);
             model.hide_from_capture = hide_from_capture;
+            model.pill = pill;
         }
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
@@ -678,7 +683,11 @@ fn refresh() {
     // SAFETY: `now` lives through the call; the window belongs to this thread.
     let _ = unsafe { GetWindowRect(hwnd(windows.panel), &mut now) };
     let same_size = now.right - now.left == w && now.bottom - now.top == h;
-    if !is_visible(windows.panel) || !same_size {
+    let pill = model().pill;
+    if !panel_open && !pill {
+        physical::set_buttons(windows.panel, &[]);
+        place(windows.panel, Rect::default(), false);
+    } else if !is_visible(windows.panel) || !same_size {
         // SAFETY: the window takes ownership of the region. Without a region
         // the panel has the round corners Windows gives it.
         unsafe {
@@ -689,7 +698,7 @@ fn refresh() {
     }
     if panel_open {
         register_panel_buttons(windows.panel);
-    } else {
+    } else if pill {
         physical::set_buttons(windows.panel, &[(ID_OPEN, want)]);
     }
     // SAFETY: the window belongs to this thread.
