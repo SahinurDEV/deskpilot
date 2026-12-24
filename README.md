@@ -2,6 +2,8 @@
 
 **Let the AI you already pay for use your computer.**
 
+Website: <https://sahinurdev.github.io/deskpilot/>
+
 DeskPilot connects an AI app you already have (Claude Desktop, Claude Code,
 Cursor or Codex) to your Windows PC. You say what you want in plain words;
 the AI looks at the screen, clicks, types and points things out, with a
