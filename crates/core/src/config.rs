@@ -10,6 +10,8 @@ use std::time::Duration;
 pub struct Paths {
     pub config_file: PathBuf,
     pub log_dir: PathBuf,
+    /// Which AI clients on the internet are paired. Holds no secrets.
+    pub remote_file: PathBuf,
 }
 
 impl Paths {
@@ -25,6 +27,7 @@ impl Paths {
         Ok(Self {
             config_file: dir("APPDATA")?.join("config.toml"),
             log_dir: dir("LOCALAPPDATA")?.join("logs"),
+            remote_file: dir("APPDATA")?.join("remote.json"),
         })
     }
 
@@ -32,6 +35,7 @@ impl Paths {
         Self {
             config_file: home.join("config.toml"),
             log_dir: home.join("logs"),
+            remote_file: home.join("remote.json"),
         }
     }
 }
@@ -46,7 +50,38 @@ pub struct Config {
     pub safety: SafetyConfig,
     pub panel: PanelConfig,
     pub motion: MotionConfig,
+    pub remote: RemoteConfig,
     pub log: LogConfig,
+}
+
+/// `deskpilot remote`: letting an AI client reach this PC over the internet.
+/// Nothing here matters until the user runs that command.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct RemoteConfig {
+    /// The local port the tunnel forwards to. Only this PC can reach it.
+    pub port: u16,
+    /// Where an AI client may receive its sign-in answer. Loopback addresses
+    /// are always allowed.
+    pub redirects: Vec<String>,
+    /// A paired client that stays away this long must pair again.
+    pub token_days: u64,
+    /// New clients can pair only this long after `deskpilot remote` starts.
+    pub pair_minutes: u64,
+}
+
+impl Default for RemoteConfig {
+    fn default() -> Self {
+        Self {
+            port: 47821,
+            redirects: vec![
+                "https://claude.ai/api/mcp/auth_callback".into(),
+                "https://claude.com/api/mcp/auth_callback".into(),
+            ],
+            token_days: 30,
+            pair_minutes: 15,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -349,6 +384,12 @@ impl Config {
 [panel]
 # shortcut = \"ctrl+alt+d\"
 # pill = true               # false: nothing shows while the panel is closed
+
+[remote]
+## Used only while you run `deskpilot remote`.
+# port = 47821              # local port the tunnel forwards to
+# token_days = 30           # a paired AI client that stays away this long pairs again
+# pair_minutes = 15         # new clients can pair only this long after the start
 
 [daemon]
 # idle_exit_secs = 600      # exit after this long without connections; 0 = never

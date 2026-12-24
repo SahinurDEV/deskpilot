@@ -92,3 +92,51 @@ pub fn open_in_editor(file: &Path) -> Result<()> {
         .map(drop)
         .map_err(|e| Error::io("cannot start Notepad", e))
 }
+
+/// Ends the processes tied to it when it is dropped, and also when this
+/// program ends in any other way: the system closes the handle then.
+pub struct Leash(isize);
+
+impl Drop for Leash {
+    fn drop(&mut self) {
+        // SAFETY: the handle is ours and is closed only here.
+        let _ = unsafe { CloseHandle(HANDLE(self.0 as *mut _)) };
+    }
+}
+
+/// Ties a child process, and whatever it starts, to the life of this
+/// program.
+pub fn leash(child: &std::process::Child) -> Result<Leash> {
+    use std::os::windows::io::AsRawHandle;
+    use windows::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
+        SetInformationJobObject,
+    };
+    let failed = |call: &'static str| {
+        move |e: windows::core::Error| Error::Os {
+            call,
+            message: e.message(),
+        }
+    };
+    // SAFETY: an unnamed job with default security; `Leash` owns the handle.
+    let job = unsafe { CreateJobObjectW(None, None) }.map_err(failed("CreateJobObjectW"))?;
+    let leash = Leash(job.0 as isize);
+    let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    // SAFETY: the structure is the one this information class takes, it
+    // lives through the call and its size is given.
+    unsafe {
+        SetInformationJobObject(
+            job,
+            JobObjectExtendedLimitInformation,
+            (&raw const limits).cast(),
+            size_of_val(&limits) as u32,
+        )
+    }
+    .map_err(failed("SetInformationJobObject"))?;
+    // SAFETY: both handles are valid during the call.
+    unsafe { AssignProcessToJobObject(job, HANDLE(child.as_raw_handle())) }
+        .map_err(failed("AssignProcessToJobObject"))?;
+    Ok(leash)
+}

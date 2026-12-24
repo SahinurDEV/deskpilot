@@ -81,6 +81,8 @@ struct Model {
     voice: Option<Voice>,
     /// The closed panel stays on screen as a small pill.
     pill: bool,
+    /// An AI client is connected over the internet.
+    remote: bool,
 }
 
 struct Voice {
@@ -120,6 +122,7 @@ static MODEL: Mutex<Model> = Mutex::new(Model {
     hide_from_capture: true,
     voice: None,
     pill: true,
+    remote: false,
 });
 static ANSWERED: Condvar = Condvar::new();
 /// The window to tell where the agent's pointer goes; 0 while the pointer
@@ -236,6 +239,10 @@ impl Ui for Panel {
 
     fn step(&self, text: &str) {
         self.change(|m| m.step = text.to_owned());
+    }
+
+    fn remote(&self, on: bool) {
+        self.change(|m| m.remote = on);
     }
 
     fn pointer(&self, at: Point) {
@@ -829,8 +836,15 @@ fn draw_button(canvas: &Canvas, area: &Rect, label: &str, color: COLORREF, scale
 fn paint_pill(canvas: &Canvas, area: &Rect, light: Light, listening: bool, scale: i32) {
     let s = |v: i32| v * scale / 100;
     let (_, color) = describe(light);
+    let remote = model().remote;
+    let color = if remote && light == Light::Idle {
+        AMBER
+    } else {
+        color
+    };
     let word = match light {
         _ if listening => "Listening",
+        Light::Idle if remote => "Remote on",
         Light::Idle => "Ready",
         Light::Active => "Working",
         Light::Paused => "Paused",
@@ -849,10 +863,10 @@ fn paint_pill(canvas: &Canvas, area: &Rect, light: Light, listening: bool, scale
 }
 
 fn paint_panel(window: HWND, canvas: &Canvas, area: &Rect) {
-    let (light, step, open, listening) = {
+    let (light, step, open, listening, remote) = {
         let m = model();
         let listening = m.voice.as_ref().is_some_and(|v| v.dictating);
-        (m.light, m.step.clone(), m.panel_open, listening)
+        (m.light, m.step.clone(), m.panel_open, listening, m.remote)
     };
     let scale = scale_of(window);
     if !open {
@@ -871,6 +885,8 @@ fn paint_panel(window: HWND, canvas: &Canvas, area: &Rect) {
     canvas.text(status, &Rect::new(s(34), s(10), right, s(34)), title, false);
     let step = if listening {
         "Listening. Speak; it is sent when you pause."
+    } else if remote && light == Light::Idle {
+        "Remote access is on: an AI app can reach this PC over the internet."
     } else if step.is_empty() {
         "Type an instruction, or press Speak (Ctrl+Alt+V)."
     } else {
@@ -942,7 +958,13 @@ fn paint_question(window: HWND, canvas: &Canvas, area: &Rect) {
     canvas.text(&heading, &line, title, false);
     canvas.text(&text, &layout.text, question_style(scale), false);
     draw_button(canvas, &layout.deny, "Deny", quiet(), scale);
-    draw_button(canvas, &layout.allow, "Allow once", TEAL, scale);
+    // A step is allowed once. Pairing lasts, and must not look as if it did not.
+    let allow = if text.starts_with(dp_core::platform::LASTING_QUESTION) {
+        "Allow"
+    } else {
+        "Allow once"
+    };
+    draw_button(canvas, &layout.allow, allow, TEAL, scale);
 }
 
 // ---- overlay ----

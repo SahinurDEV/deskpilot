@@ -4,6 +4,7 @@ mod bench;
 mod connect;
 mod doctor;
 mod logging;
+mod remote;
 
 use anyhow::Context;
 use clap::{Parser, Subcommand};
@@ -42,6 +43,17 @@ enum Command {
     Bench,
     /// Make AI sessions wait. Only the panel's Resume button lets them go on.
     Pause,
+    /// Let an AI app reach this PC over the internet, for example from
+    /// your phone. Off unless this runs; pairing needs your click on this PC.
+    Remote {
+        /// The public address of a tunnel you run yourself to the local
+        /// port. Without it a cloudflared quick tunnel is opened.
+        #[arg(long)]
+        url: Option<String>,
+        /// Make every paired AI app pair again, then exit.
+        #[arg(long)]
+        forget: bool,
+    },
     /// End every AI session now.
     Stop {
         /// Also exit the background process.
@@ -88,6 +100,18 @@ fn main() -> anyhow::Result<ExitCode> {
         }
         Command::Connect { client, print } => connect::run(client, print)?,
         Command::Bench => bench::run(&load()?)?,
+        Command::Remote { url, forget } => {
+            let config = load()?;
+            logging::init(&paths, config.log.level, "remote", Console::Off)?;
+            let work = async {
+                if forget {
+                    remote::forget(&config.remote, &paths).await
+                } else {
+                    remote::run(pipe_name.clone(), &config.remote, &paths, url, say).await
+                }
+            };
+            say(&runtime.block_on(work)?);
+        }
         Command::Pause => say(&runtime.block_on(pause(&pipe_name))?),
         Command::Stop { daemon } => say(&runtime.block_on(stop(&pipe_name, daemon))?),
     }

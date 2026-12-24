@@ -17,7 +17,7 @@ dp-engine.workspace = true
 dp-mcp.workspace = true
 dp-platform-windows.workspace = true
 serde_json.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["signal"] }
 toml.workspace = true
 toml_edit = "0.25"
 tracing.workspace = true

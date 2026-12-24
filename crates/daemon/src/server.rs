@@ -2,7 +2,7 @@
 
 use crate::safety::Safety;
 use dp_core::config::{Config, Paths};
-use dp_core::platform::{Ui, UserAction};
+use dp_core::platform::{LASTING_QUESTION, Ui, UserAction};
 use dp_core::product;
 use dp_core::protocol::{
     ErrorCode, Failure, PROTOCOL_VERSION, Request, RequestFrame, Response, ResponseFrame, Role,
@@ -20,7 +20,7 @@ use dp_platform_windows::uia::Automation;
 use dp_platform_windows::{hooks, process};
 use std::collections::VecDeque;
 use std::io;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, PoisonError};
 use std::time::{Duration, Instant};
 use tokio::io::{ReadHalf, WriteHalf};
@@ -73,12 +73,33 @@ struct Daemon {
     instructions: Instructions,
     started: Instant,
     shutdown: watch::Sender<bool>,
+    /// Sessions that serve an AI client over the internet.
+    remote: Arc<Remote>,
+}
+
+/// Counts remote sessions, so that the panel can say when there is one.
+struct Remote {
+    sessions: std::sync::Mutex<usize>,
+    ui: Arc<dyn Ui>,
+    /// How long a pairing question waits for the user.
+    confirm_timeout: Duration,
+}
+
+impl Remote {
+    fn change(&self, by: isize) {
+        let mut sessions = self.sessions.lock().unwrap_or_else(PoisonError::into_inner);
+        *sessions = sessions.saturating_add_signed(by);
+        self.ui.remote(*sessions > 0);
+    }
 }
 
 /// One connected agent.
 struct Agent {
     session: Session,
     may_read_clipboard: AtomicBool,
+    /// Counted in `Remote` until the session ends.
+    remote: AtomicBool,
+    remotes: Arc<Remote>,
 }
 
 /// Ends the session when the connection ends, even while a request runs.
@@ -87,6 +108,9 @@ struct EndSession(Arc<Agent>);
 impl Drop for EndSession {
     fn drop(&mut self) {
         self.0.session.end();
+        if self.0.remote.swap(false, Ordering::SeqCst) {
+            self.0.remotes.change(-1);
+        }
     }
 }
 
@@ -110,6 +134,11 @@ pub async fn run(pipe_name: String, config: Config, paths: Paths) -> dp_core::Re
     )?);
     let ui: Arc<dyn Ui> = panel;
     let safety = Safety::new(Arc::clone(&ui), &config.safety);
+    let remote = Arc::new(Remote {
+        sessions: std::sync::Mutex::new(0),
+        ui: Arc::clone(&ui),
+        confirm_timeout: Duration::from_secs(config.safety.confirm_timeout_secs),
+    });
     safety.install_hooks()?;
     let daemon = Arc::new(Daemon {
         hands: Hands {
@@ -130,6 +159,7 @@ pub async fn run(pipe_name: String, config: Config, paths: Paths) -> dp_core::Re
         instructions: Instructions::default(),
         started: Instant::now(),
         shutdown,
+        remote,
     });
     let for_user = Arc::clone(&daemon);
     std::thread::spawn(move || {
@@ -309,6 +339,8 @@ impl Daemon {
                 let agent = Agent {
                     session: self.hands.control.connect(),
                     may_read_clipboard: AtomicBool::new(false),
+                    remote: AtomicBool::new(false),
+                    remotes: Arc::clone(&self.remote),
                 };
                 Ok((role, Some(agent)))
             }
@@ -385,6 +417,19 @@ impl Daemon {
                     is_error: false,
                 }))
             }
+            (Request::MarkRemote, Some(agent)) => {
+                if !agent.remote.swap(true, Ordering::SeqCst) {
+                    agent.remotes.change(1);
+                }
+                Ok(Response::Done)
+            }
+            (Request::Pair { client, code }, None) => {
+                let daemon = Arc::clone(self);
+                let asked = tokio::task::spawn_blocking(move || daemon.pair(&client, &code));
+                let allowed = asked.await.unwrap_or(false);
+                info!(allowed, "the user answered a pairing request");
+                Ok(Response::Answer { allowed })
+            }
             (Request::Pause, None) => {
                 control.pause();
                 Ok(Response::Done)
@@ -394,13 +439,45 @@ impl Daemon {
                 info!(sessions, "stopped by the user");
                 Ok(Response::Stopped { sessions })
             }
-            (_, None) | (Request::Pause | Request::StopAll | Request::Shutdown, Some(_)) => {
-                Err(Failure::new(
-                    ErrorCode::Forbidden,
-                    "This request is not allowed for this kind of client.",
-                ))
-            }
+            (_, None)
+            | (
+                Request::Pause | Request::StopAll | Request::Shutdown | Request::Pair { .. },
+                Some(_),
+            ) => Err(Failure::new(
+                ErrorCode::Forbidden,
+                "This request is not allowed for this kind of client.",
+            )),
         }
+    }
+
+    /// Asks on the screen whether an AI client on the internet may operate
+    /// this PC. The name comes from the internet, so only plain characters
+    /// of it are shown.
+    fn pair(&self, client: &str, code: &str) -> bool {
+        let plain = |text: &str, most: usize| -> String {
+            text.chars()
+                .filter(|c| c.is_ascii_alphanumeric() || " .-_".contains(*c))
+                .take(most)
+                .collect()
+        };
+        let question = format!(
+            "{LASTING_QUESTION}\n\n\"{client}\" asks to operate this PC over the internet.\n\n\
+             Code: {code}\n\n\
+             Allow only if you are adding {name} to your own AI app right now and its \
+             browser page shows this same code. Whoever is allowed can see the screen and \
+             use the mouse and keyboard until you run `{slug} remote --forget`.",
+            client = plain(client, 40),
+            code = plain(code, 12),
+            name = product::NAME,
+            slug = product::SLUG,
+        );
+        let hands = &self.hands;
+        let timeout = self.remote.confirm_timeout;
+        let stopping = self.shutdown.subscribe();
+        hands.guard.question(true);
+        let allowed = hands.ui.confirm(&question, timeout, &|| *stopping.borrow());
+        hands.guard.question(false);
+        allowed
     }
 
     /// Runs blocking work off the async thread.

@@ -121,6 +121,7 @@ impl Client {
             | Request::Act(_)
             | Request::Annotate(_)
             | Request::Clipboard(_)
+            | Request::Pair { .. }
             | Request::NextInstruction => TOOL_TIMEOUT,
             _ => QUICK_TIMEOUT,
         };

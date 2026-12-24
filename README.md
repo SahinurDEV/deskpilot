@@ -10,8 +10,11 @@ pointer of its own, while you watch and can stop it at any moment.
 - **No extra subscription and no API key.** DeskPilot is a small program on
   your PC, free for noncommercial use. The thinking is done by the AI app you already use,
   on the plan you already have.
-- **Private.** No telemetry, no network port. DeskPilot itself sends nothing
-  anywhere; your AI app sees only the screen content it asks for.
+- **Private.** No telemetry. DeskPilot itself sends nothing anywhere; your AI
+  app sees only the screen content it asks for. Nothing listens on the
+  network unless you turn [remote access](docs/REMOTE.md) on yourself.
+- **From your phone too.** `deskpilot remote` makes it a connector for the
+  Claude app on your phone or claude.ai, after you allow it on the PC.
 - **You stay in charge.** Press `Esc` twice and it stops. It asks before
   risky steps. It never reads password fields.
 - **Fast.** A click reaches the app in a few milliseconds, and a whole job
@@ -200,6 +203,9 @@ are explained in [docs/USAGE.md](docs/USAGE.md).
   areas) must be handled from the picture, which is slower and less exact.
 - Passwords are never read, and DeskPilot's own windows are hidden from
   screenshots.
+- **Remote access** (`deskpilot remote`) is off by default. While it is on,
+  the AI app you paired can see and operate the PC from anywhere, and you
+  are usually not watching. Read [docs/REMOTE.md](docs/REMOTE.md) first.
 - The log in `%LOCALAPPDATA%\DeskPilot\logs` records which steps ran and
   what you approved, never typed text or screenshots.
 
@@ -250,6 +256,7 @@ restore the backup that `connect` made next to that file.
 | `deskpilot daemon` | The background process. Starts by itself when needed. |
 | `deskpilot connect <client> [--print]` | Registers DeskPilot with a client. |
 | `deskpilot doctor` | Checks Windows, capture, UI Automation, hooks, monitors, the daemon and clients, with a fix for each failure. |
+| `deskpilot remote [--url <address>] [--forget]` | Lets an AI app reach this PC over the internet through a tunnel; see [docs/REMOTE.md](docs/REMOTE.md). |
 | `deskpilot pause` | Makes the AI wait. Only the panel's Resume button lets it go on. |
 | `deskpilot stop [--daemon]` | Ends every AI session; with `--daemon` also the background process. |
 | `deskpilot bench` | Measures speed on this PC (it clicks in a small window of its own). |
@@ -313,8 +320,9 @@ those tests then fail.
 Crates: `core` (types, settings, protocol), `platform-windows` (capture, UI
 Automation, input, hooks, windows), `engine` (observe, act, control, risk),
 `daemon`, `mcp`, `cli`. The MCP server talks to the daemon over a named pipe
-that only your Windows account can open. There are no network ports and no
-telemetry.
+that only your Windows account can open. There is no telemetry, and no
+network port unless `deskpilot remote` runs; that one listens on `127.0.0.1`
+only and takes nothing without a token (`crates/mcp/src/oauth.rs`).
 
 ### Roadmap
 
@@ -324,9 +332,9 @@ telemetry.
   ScreenCaptureKit, the Accessibility API and CGEvent; `daemon` and `cli`
   then choose the platform crate when they are built, and the named pipe
   becomes a Unix socket.
-- Web clients such as ChatGPT need a public HTTPS address with sign-in.
-  DeskPilot will not be exposed to a network without authentication, so this
-  stays out until it can be done properly.
+- Remote access is tested with Claude's connectors. Other web clients
+  (ChatGPT and so on) should work if they follow the same MCP sign-in rules,
+  but are untested.
 - Invalidate the element cache from UI Automation events instead of reading
   the list afresh.
 

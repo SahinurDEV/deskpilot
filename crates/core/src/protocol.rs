@@ -9,7 +9,7 @@ use std::io;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 /// Raised on every incompatible change.
-pub const PROTOCOL_VERSION: u32 = 2;
+pub const PROTOCOL_VERSION: u32 = 3;
 pub const MAX_FRAME: usize = 16 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -39,6 +39,15 @@ pub enum Request {
     Clipboard(ClipboardParams),
     /// Agent: wait for text the user typed in the panel.
     NextInstruction,
+    /// Agent: this session serves an AI client over the internet, which the
+    /// panel then shows.
+    MarkRemote,
+    /// User: ask on the screen whether an AI client on the internet may pair
+    /// with this PC. Only real hardware can say yes.
+    Pair {
+        client: String,
+        code: String,
+    },
     /// User: make agents wait. Deliberately there is no request to resume:
     /// that takes a real click in the panel.
     Pause,
@@ -57,11 +66,20 @@ pub struct RequestFrame {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Response {
-    Hello { version: String, pid: u32 },
+    Hello {
+        version: String,
+        pid: u32,
+    },
     Status(Status),
     Done,
-    Stopped { sessions: usize },
+    Stopped {
+        sessions: usize,
+    },
     Tool(ToolReply),
+    /// What the user answered on the screen.
+    Answer {
+        allowed: bool,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

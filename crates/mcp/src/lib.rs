@@ -1,6 +1,9 @@
 //! The MCP server: translates tool calls into daemon requests.
 #![forbid(unsafe_code)]
 
+pub mod oauth;
+pub mod remote;
+
 use dp_core::product;
 use dp_core::protocol::{Request, Response, Role};
 use dp_core::tools::{ActParams, AnnotateParams, ClipboardParams, ObserveParams};
@@ -53,16 +56,40 @@ struct SessionParams {
 struct Link {
     pipe_name: String,
     client: Mutex<Option<Client>>,
+    /// Serves AI clients on the internet, which the daemon is told.
+    remote: bool,
 }
 
 impl Link {
+    fn new(pipe_name: String, remote: bool) -> Self {
+        Self {
+            pipe_name,
+            client: Mutex::default(),
+            remote,
+        }
+    }
+
     async fn client(&self) -> Result<Client, ClientError> {
         let mut slot = self.client.lock().await;
         if let Some(client) = &*slot {
             return Ok(client.clone());
         }
         let client = Client::connect_or_start(&self.pipe_name, Role::Agent).await?;
+        if self.remote {
+            client.call(Request::MarkRemote).await?;
+        }
         Ok(slot.insert(client).clone())
+    }
+
+    /// The daemon was reached once and is gone now.
+    async fn lost(&self) -> bool {
+        let Some(client) = self.client.lock().await.clone() else {
+            return false;
+        };
+        matches!(
+            client.call(Request::Status).await,
+            Err(ClientError::Connection(_))
+        )
     }
 
     async fn call(&self, request: Request) -> Result<Response, LinkError> {
@@ -219,10 +246,7 @@ pub enum ServeError {
 
 /// Serves MCP on stdin and stdout until the client closes them.
 pub async fn serve_stdio(pipe_name: String) -> Result<(), ServeError> {
-    let link = Arc::new(Link {
-        pipe_name,
-        client: Mutex::default(),
-    });
+    let link = Arc::new(Link::new(pipe_name, false));
     // Start the daemon early so that the first tool call is fast.
     let early = Arc::clone(&link);
     tokio::spawn(async move {

@@ -189,6 +189,10 @@ pub enum Shape {
 }
 
 /// Our own windows.
+/// A question that starts with this allows something that lasts, not one
+/// step.
+pub const LASTING_QUESTION: &str = "Remote access";
+
 pub trait Ui: Send + Sync {
     fn light(&self, light: Light);
     /// What the agent is doing, for the panel.
@@ -200,4 +204,6 @@ pub trait Ui: Send + Sync {
     fn annotate(&self, shapes: Vec<Shape>, expire_after: Duration);
     /// Asks the user. Only their hardware can answer; silence means no.
     fn confirm(&self, question: &str, timeout: Duration, cancelled: &dyn Fn() -> bool) -> bool;
+    /// Some AI client is connected over the internet.
+    fn remote(&self, _on: bool) {}
 }
