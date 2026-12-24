@@ -19,6 +19,9 @@ pub enum Error {
     Os { call: &'static str, message: String },
     #[error("{0} did not respond in time")]
     Timeout(&'static str),
+    /// Something only the user can deal with.
+    #[error("needs_user: {0}")]
+    NeedsUser(String),
     #[error("screen capture is not possible right now: {0}")]
     Capture(String),
 }

@@ -3,13 +3,14 @@
 
 use crate::desktop::hwnd;
 use crate::os_error;
-use dp_core::geometry::Rect;
+use dp_core::geometry::{Point, Rect};
 use dp_core::platform::{Element, UiTree, WindowId};
 use dp_core::{Error, Result};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError, mpsc};
 use std::time::Duration;
+use windows::Win32::Foundation::POINT;
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
     CoUninitialize,
@@ -36,7 +37,7 @@ pub struct Automation {
 }
 
 impl Automation {
-    pub(crate) fn call<T: Send + 'static>(
+    fn call<T: Send + 'static>(
         &self,
         work: impl FnOnce(&mut Tree) -> Result<T> + Send + 'static,
     ) -> Result<T> {
@@ -79,12 +80,13 @@ fn start_worker() -> mpsc::Sender<Job> {
     tx
 }
 
-pub(crate) struct Tree {
-    pub(crate) automation: IUIAutomation,
+struct Tree {
+    automation: IUIAutomation,
     cache: IUIAutomationCacheRequest,
     on_screen: IUIAutomationCondition,
     ids: HashMap<Vec<i32>, u64>,
-    pub(crate) known: HashMap<u64, IUIAutomationElement>,
+    known: HashMap<u64, IUIAutomationElement>,
+    windows: HashMap<u64, WindowId>,
 }
 
 impl Tree {
@@ -104,7 +106,6 @@ impl Tree {
                 UIA_ControlTypePropertyId,
                 UIA_NamePropertyId,
                 UIA_BoundingRectanglePropertyId,
-                UIA_ProcessIdPropertyId,
                 UIA_IsEnabledPropertyId,
                 UIA_IsPasswordPropertyId,
                 UIA_HasKeyboardFocusPropertyId,
@@ -125,6 +126,7 @@ impl Tree {
                 on_screen,
                 ids: HashMap::new(),
                 known: HashMap::new(),
+                windows: HashMap::new(),
             })
         };
         setup().map_err(os_error("UI Automation setup"))
@@ -133,6 +135,7 @@ impl Tree {
     fn elements(&mut self, window: WindowId) -> Result<Vec<Element>> {
         if self.known.len() > MAX_REMEMBERED {
             self.known.clear();
+            self.windows.clear();
             self.ids.clear();
         }
         // SAFETY: method calls on live COM objects; a stale window handle
@@ -152,8 +155,10 @@ impl Tree {
         for i in 0..count {
             // SAFETY: `i` is below the length reported above.
             if let Ok(e) = unsafe { found.GetElement(i) }
-                && let Some(e) = self.describe(e)
+                && let Some(mut e) = self.describe(e)
             {
+                e.window = window;
+                self.windows.insert(e.id, window);
                 elements.push(e);
             }
         }
@@ -161,7 +166,7 @@ impl Tree {
     }
 
     /// Reads the cached properties, so this makes no cross-process calls.
-    pub(crate) fn describe(&mut self, e: IUIAutomationElement) -> Option<Element> {
+    fn describe(&mut self, e: IUIAutomationElement) -> Option<Element> {
         // SAFETY (whole function): getters on a live COM object whose cache
         // holds these properties; missing ones are errors, handled per field.
         let flag = |p| bool::try_from(&property(&e, p)?).ok();
@@ -190,11 +195,60 @@ impl Tree {
                 .filter(|s| *s != ExpandCollapseState_LeafNode.0)
                 .map(|s| s != ExpandCollapseState_Collapsed.0),
             bounds: Rect::new(r.left, r.top, r.right, r.bottom),
-            // SAFETY: see above.
-            pid: unsafe { e.CachedProcessId() }.unwrap_or(0) as u32,
+            window: 0,
         };
         self.known.insert(element.id, e);
         Some(element)
+    }
+
+    fn refresh(&mut self, id: u64) -> Option<Element> {
+        // SAFETY: a method call on a live COM object. It fails if the element
+        // no longer exists.
+        let fresh = unsafe { self.known.get(&id)?.BuildUpdatedCache(&self.cache) }.ok()?;
+        let mut element = self.describe(fresh)?;
+        element.window = self.windows.get(&id).copied().unwrap_or(0);
+        // A recycled control now shows something else.
+        (element.id == id).then_some(element)
+    }
+
+    fn invoke(&self, id: u64) -> bool {
+        let Some(e) = self.known.get(&id) else {
+            return false;
+        };
+        // SAFETY: method calls on live COM objects.
+        let pressed = unsafe {
+            e.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId)
+                .and_then(|p| p.Invoke())
+        };
+        pressed
+            // SAFETY: see above.
+            .or_else(|_| unsafe {
+                e.GetCurrentPatternAs::<IUIAutomationTogglePattern>(UIA_TogglePatternId)
+                    .and_then(|p| p.Toggle())
+            })
+            // SAFETY: see above.
+            .or_else(|_| unsafe {
+                e.GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(
+                    UIA_SelectionItemPatternId,
+                )
+                .and_then(|p| p.Select())
+            })
+            .is_ok()
+    }
+
+    fn set_value(&self, id: u64, text: &str) -> bool {
+        let Some(e) = self.known.get(&id) else {
+            return false;
+        };
+        // SAFETY: method calls on live COM objects.
+        unsafe {
+            e.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
+                .and_then(|p| {
+                    let _ = e.SetFocus(); // some controls commit only then
+                    p.SetValue(&BSTR::from(text))
+                })
+        }
+        .is_ok()
     }
 
     fn id_of(&mut self, e: &IUIAutomationElement) -> Option<u64> {
@@ -285,5 +339,52 @@ fn role_name(id: UIA_CONTROLTYPE_ID) -> &'static str {
 impl UiTree for Automation {
     fn elements(&self, window: WindowId) -> Result<Vec<Element>> {
         self.call(move |tree| tree.elements(window))
+    }
+
+    fn refresh(&self, id: u64) -> Result<Option<Element>> {
+        self.call(move |tree| Ok(tree.refresh(id)))
+    }
+
+    fn at_point(&self, at: Point) -> Result<Option<Element>> {
+        self.call(move |tree| {
+            let point = POINT { x: at.x, y: at.y };
+            // SAFETY: a method call on live COM objects.
+            let found = unsafe {
+                tree.automation
+                    .ElementFromPointBuildCache(point, &tree.cache)
+            };
+            Ok(found.ok().and_then(|e| tree.describe(e)))
+        })
+    }
+
+    fn focused(&self) -> Result<Option<Element>> {
+        self.call(|tree| {
+            // SAFETY: a method call on live COM objects.
+            let found = unsafe { tree.automation.GetFocusedElementBuildCache(&tree.cache) };
+            Ok(found.ok().and_then(|e| tree.describe(e)))
+        })
+    }
+
+    fn invoke(&self, id: u64) -> Result<bool> {
+        self.call(move |tree| Ok(tree.invoke(id)))
+    }
+
+    fn set_value(&self, id: u64, text: &str) -> Result<bool> {
+        let text = text.to_owned();
+        self.call(move |tree| Ok(tree.set_value(id, &text)))
+    }
+
+    fn reveal(&self, id: u64) -> Result<()> {
+        self.call(move |tree| {
+            if let Some(e) = tree.known.get(&id) {
+                // SAFETY: method calls on live COM objects. Containers that
+                // cannot scroll leave the element where it is.
+                let _ = unsafe {
+                    e.GetCurrentPatternAs::<IUIAutomationScrollItemPattern>(UIA_ScrollItemPatternId)
+                        .and_then(|p| p.ScrollIntoView())
+                };
+            }
+            Ok(())
+        })
     }
 }

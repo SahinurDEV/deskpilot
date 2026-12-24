@@ -1,12 +1,12 @@
 //! `doctor`: tries each thing the program depends on and says how to fix it.
 
+use crate::connect::ClientApp;
 use crate::say;
 use dp_core::config::{Config, Paths};
 use dp_core::product;
 use dp_core::protocol::{Request, Response, Role};
 use dp_daemon::client::Client;
-use dp_platform_windows::{dpi, probe};
-use std::path::{Path, PathBuf};
+use dp_platform_windows::{dpi, hooks, probe};
 use std::time::Duration;
 
 enum Outcome {
@@ -90,12 +90,16 @@ fn ui_automation() -> Outcome {
 }
 
 fn input_hooks() -> Outcome {
-    match probe::input_hooks() {
-        Ok(()) => Pass("keyboard and mouse hooks can be installed".into()),
-        Err(e) => Fail(
-            e.to_string(),
-            "allow this program in your security software".into(),
-        ),
+    let fix = "allow this program in your security software".to_owned();
+    if let Err(e) = hooks::install(|_| {}) {
+        return Fail(e.to_string(), fix);
+    }
+    match hooks::probe() {
+        (true, true) => Pass("mouse and keyboard hooks see input".into()),
+        (mouse, _) => {
+            let which = if mouse { "keyboard" } else { "mouse" };
+            Fail(format!("the {which} hook sees no input"), fix)
+        }
     }
 }
 
@@ -150,55 +154,25 @@ async fn daemon(paths: &Paths, pipe_name: &str) -> Outcome {
 }
 
 fn clients() -> Outcome {
-    let found: Vec<&str> = client_configs()
+    let found: Vec<&str> = ClientApp::ALL
         .into_iter()
-        .filter(|(_, path)| is_registered(path))
-        .map(|(name, _)| name)
+        .filter(|client| {
+            let text = client
+                .config_file()
+                .and_then(|f| Ok(std::fs::read_to_string(f)?));
+            text.is_ok_and(|text| client.is_registered(&text))
+        })
+        .map(ClientApp::label)
         .collect();
     if found.is_empty() {
-        let exe = std::env::current_exe().unwrap_or_else(|_| product::SLUG.into());
         Note(
             "not registered with any known client".into(),
             format!(
-                "for Claude Code: claude mcp add --scope user {} -- \"{}\" mcp",
-                product::SLUG,
-                exe.display()
+                "{} connect <claude-desktop|claude-code|codex|cursor>",
+                product::SLUG
             ),
         )
     } else {
         Pass(format!("registered with {}", found.join(", ")))
-    }
-}
-
-fn client_configs() -> Vec<(&'static str, PathBuf)> {
-    let mut files = Vec::new();
-    if let Some(dir) = std::env::var_os("APPDATA").map(PathBuf::from) {
-        files.push((
-            "Claude Desktop",
-            dir.join("Claude/claude_desktop_config.json"),
-        ));
-    }
-    if let Some(home) = std::env::var_os("USERPROFILE").map(PathBuf::from) {
-        files.push(("Claude Code", home.join(".claude.json")));
-        files.push(("Codex", home.join(".codex/config.toml")));
-        files.push(("Cursor", home.join(".cursor/mcp.json")));
-    }
-    files
-}
-
-/// Looks only for our own entry; nothing else in the file is used.
-fn is_registered(path: &Path) -> bool {
-    let Ok(text) = std::fs::read_to_string(path) else {
-        return false;
-    };
-    if path.extension().is_some_and(|e| e == "toml") {
-        toml::from_str::<toml::Table>(&text).is_ok_and(|t| {
-            t.get("mcp_servers")
-                .and_then(|s| s.get(product::SLUG))
-                .is_some()
-        })
-    } else {
-        serde_json::from_str::<serde_json::Value>(&text)
-            .is_ok_and(|v| v["mcpServers"].get(product::SLUG).is_some())
     }
 }

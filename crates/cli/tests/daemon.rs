@@ -1,151 +1,23 @@
-//! Runs the real executable. Each test has its own daemon, settings and logs.
+//! The daemon, its pipe and the MCP server, without touching the desktop.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+mod common;
+
+use common::*;
 use dp_core::product;
 use dp_core::protocol::{
-    ErrorCode, Request, RequestFrame, Response, ResponseFrame, Role, SessionState, Status,
-    read_frame, write_frame,
+    ErrorCode, Request, RequestFrame, ResponseFrame, Role, SessionState, Status, read_frame,
+    write_frame,
 };
-use dp_daemon::client::{Client, ClientError};
 use dp_platform_windows::pipe;
-use serde_json::{Value, json};
-use std::io::{BufRead, BufReader, Read, Write};
-use std::path::PathBuf;
-use std::process::{Child, Command, Stdio};
+use serde_json::json;
+use std::io::Read;
 use std::time::{Duration, Instant};
 use tokio::io::AsyncWriteExt;
 
-struct Env {
-    tag: String,
-    home: PathBuf,
-}
-
-impl Env {
-    fn new(test: &str) -> Self {
-        let tag = format!("{test}-{}", std::process::id());
-        let home = std::env::temp_dir().join(format!("{}-test-{tag}", product::SLUG));
-        std::fs::create_dir_all(&home).unwrap();
-        Self { tag, home }
-    }
-
-    fn command(&self, args: &[&str]) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_deskpilot"));
-        command
-            .args(args)
-            .env(product::ENV_HOME, &self.home)
-            .env(product::ENV_INSTANCE, &self.tag);
-        command
-    }
-
-    fn pipe(&self) -> String {
-        pipe::pipe_name(Some(&self.tag)).unwrap()
-    }
-
-    async fn start_daemon(&self) -> Child {
-        let child = self.command(&["daemon"]).spawn().unwrap();
-        eventually("the daemon to listen", async || {
-            self.try_connect(Role::User).await.is_some()
-        })
-        .await;
-        child
-    }
-
-    async fn try_connect(&self, role: Role) -> Option<Client> {
-        Client::connect(&self.pipe(), role).await.unwrap()
-    }
-
-    async fn connect(&self, role: Role) -> Client {
-        self.try_connect(role).await.expect("no daemon")
-    }
-}
-
-impl Drop for Env {
-    fn drop(&mut self) {
-        // Also after a failed test: leave no daemon and no files behind.
-        let _ = self.command(&["stop", "--daemon"]).output();
-        for _ in 0..50 {
-            if std::fs::remove_dir_all(&self.home).is_ok() {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        }
-    }
-}
-
-async fn eventually(what: &str, mut check: impl AsyncFnMut() -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while !check().await {
-        assert!(Instant::now() < deadline, "timed out waiting for {what}");
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-}
-
-async fn status(client: &Client) -> Status {
-    match client.call(Request::Status).await.unwrap() {
-        Response::Status(status) => status,
-        other => panic!("expected a status, got {other:?}"),
-    }
-}
-
-fn refusal(result: Result<Response, ClientError>) -> ErrorCode {
-    match result {
-        Err(ClientError::Refused(failure)) => failure.code,
-        other => panic!("expected a refusal, got {other:?}"),
-    }
-}
-
-/// Drives `deskpilot mcp` exactly as an AI client does.
-struct McpClient {
-    child: Child,
-    lines: BufReader<std::process::ChildStdout>,
-    last_id: u64,
-}
-
-impl McpClient {
-    fn start(env: &Env) -> (Self, Value) {
-        let mut child = env
-            .command(&["mcp"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let lines = BufReader::new(child.stdout.take().unwrap());
-        let mut client = Self {
-            child,
-            lines,
-            last_id: 0,
-        };
-        let hello = client.request(
-            "initialize",
-            json!({
-                "protocolVersion": "2025-06-18",
-                "capabilities": {},
-                "clientInfo": { "name": "test", "version": "1" }
-            }),
-        );
-        client.send(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }));
-        (client, hello)
-    }
-
-    fn send(&mut self, message: &Value) {
-        writeln!(self.child.stdin.as_mut().unwrap(), "{message}").unwrap();
-    }
-
-    fn request(&mut self, method: &str, params: Value) -> Value {
-        self.last_id += 1;
-        let id = self.last_id;
-        self.send(&json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }));
-        let mut line = String::new();
-        self.lines.read_line(&mut line).unwrap();
-        let reply: Value = serde_json::from_str(&line).expect("stdout must be pure JSON-RPC");
-        assert_eq!(reply["id"], id, "{reply}");
-        reply["result"].clone()
-    }
-
-    fn session(&mut self, action: &str) -> Value {
-        let params = json!({ "name": "session", "arguments": { "action": action } });
-        self.request("tools/call", params)
-    }
+/// A step that takes control without moving anything.
+fn idle_step() -> serde_json::Value {
+    json!([{ "do": "wait_for", "until": "settled" }])
 }
 
 #[tokio::test]
@@ -165,8 +37,31 @@ async fn mcp_handshake_starts_an_independent_daemon() {
 
     let tools = client.request("tools/list", json!({}));
     let tools = tools["tools"].as_array().unwrap();
-    let session = tools.iter().find(|t| t["name"] == "session").unwrap();
-    assert_eq!(session["annotations"]["destructiveHint"], false);
+    let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
+    let expected = [
+        "act",
+        "annotate",
+        "clipboard",
+        "next_instruction",
+        "observe",
+        "session",
+    ];
+    assert_eq!(names, expected);
+    let hint = |tool: &str, hint: &str| {
+        let tool = tools.iter().find(|t| t["name"] == tool).unwrap();
+        tool["annotations"][hint].clone()
+    };
+    assert_eq!(hint("observe", "readOnlyHint"), true);
+    assert_eq!(hint("act", "destructiveHint"), true);
+    assert_eq!(hint("session", "destructiveHint"), false);
+    let schemas = serde_json::to_string(tools).unwrap();
+    println!("tool definitions: {} bytes", schemas.len());
+    // No tool may let the AI approve, resume or allow anything.
+    for forbidden in ["approve", "resume", "allow", "confirm"] {
+        assert!(!names.iter().any(|n| n.contains(forbidden)));
+        let session = tools.iter().find(|t| t["name"] == "session").unwrap();
+        assert!(!session["inputSchema"].to_string().contains(forbidden));
+    }
 
     let result = client.session("status");
     println!("first status after {:?}: {result}", started.elapsed());
@@ -216,22 +111,21 @@ async fn agent_cannot_revive_a_daemon_the_user_shut_down() {
 }
 
 #[tokio::test]
-async fn killed_client_frees_control_for_the_next() {
+async fn second_session_is_busy_until_the_first_disconnects() {
     let env = Env::new("busy");
     let mut daemon = env.start_daemon().await;
     let a = env.connect(Role::Agent).await;
     let b = env.connect(Role::Agent).await;
-    a.call(Request::AcquireControl).await.unwrap();
-    assert_eq!(
-        refusal(b.call(Request::AcquireControl).await),
-        ErrorCode::Busy
-    );
+    assert!(!act(&a, None, idle_step()).await.is_error);
+    assert_eq!(status(&a).await.session, Some(SessionState::Controlling));
+    let refused = act(&b, None, idle_step()).await;
+    assert!(refused.is_error);
+    assert!(refused.text.contains("Another session"), "{}", refused.text);
     drop(a); // the pipe breaks, just as when the process is killed
     eventually("control to be free", async || {
-        b.call(Request::AcquireControl).await.is_ok()
+        !act(&b, None, idle_step()).await.is_error
     })
     .await;
-    assert_eq!(status(&b).await.session, Some(SessionState::Controlling));
 
     let output = env.command(&["stop", "--daemon"]).output().unwrap();
     assert!(output.status.success());
@@ -239,24 +133,55 @@ async fn killed_client_frees_control_for_the_next() {
 }
 
 #[tokio::test]
-async fn user_stop_is_final_and_agents_cannot_administer() {
+async fn user_stop_and_pause_are_final_and_agents_cannot_administer() {
     let env = Env::new("stop");
     let mut daemon = env.start_daemon().await;
     let agent = env.connect(Role::Agent).await;
-    agent.call(Request::AcquireControl).await.unwrap();
-    for request in [Request::StopAll, Request::Shutdown] {
+    assert!(!act(&agent, None, idle_step()).await.is_error);
+    for request in [Request::StopAll, Request::Shutdown, Request::Pause] {
         assert_eq!(refusal(agent.call(request).await), ErrorCode::Forbidden);
     }
 
+    let output = env.command(&["pause"]).output().unwrap();
+    assert!(output.status.success());
+    assert_eq!(
+        status(&agent).await.session,
+        Some(SessionState::PausedByUser)
+    );
+    let paused = act(&agent, None, idle_step()).await;
+    assert!(
+        paused.is_error && paused.text.contains("taken over"),
+        "{}",
+        paused.text
+    );
+    // Giving control back does not lift the pause, and looking is allowed.
+    agent.call(Request::ReleaseControl).await.unwrap();
+    assert!(act(&agent, None, idle_step()).await.is_error);
+    assert!(
+        !observe(&agent, json!({ "mode": "elements" }))
+            .await
+            .is_error
+    );
+    let other = env.connect(Role::Agent).await;
+    assert!(act(&other, None, idle_step()).await.is_error);
+
     let output = env.command(&["stop"]).output().unwrap();
     let text = String::from_utf8(output.stdout).unwrap();
-    assert_eq!(text.trim(), "Stopped 1 AI session(s).");
+    assert_eq!(text.trim(), "Stopped 2 AI session(s).");
     assert_eq!(
-        refusal(agent.call(Request::AcquireControl).await),
-        ErrorCode::StoppedByUser
+        status(&agent).await.session,
+        Some(SessionState::StoppedByUser)
     );
+    let stopped = act(&agent, None, idle_step()).await;
+    assert!(
+        stopped.text.contains("stopped this session"),
+        "{}",
+        stopped.text
+    );
+    let looked = agent.call(Request::Observe(Default::default())).await;
+    assert_eq!(refusal(looked), ErrorCode::StoppedByUser);
     let fresh = env.connect(Role::Agent).await;
-    fresh.call(Request::AcquireControl).await.unwrap();
+    assert!(!act(&fresh, None, idle_step()).await.is_error);
 
     env.command(&["stop", "--daemon"]).output().unwrap();
     assert!(daemon.wait().unwrap().success());
@@ -299,8 +224,7 @@ async fn daemon_survives_bad_input_and_wrong_versions() {
 
 #[tokio::test]
 async fn only_one_daemon_runs_and_it_exits_when_idle() {
-    let env = Env::new("idle");
-    std::fs::write(env.home.join("config.toml"), "[daemon]\nidle_exit_secs = 1").unwrap();
+    let env = Env::with_config("idle", "[daemon]\nidle_exit_secs = 1");
     let mut first = env.start_daemon().await;
     let user = env.connect(Role::User).await;
     assert!(env.command(&["daemon"]).status().unwrap().success());
@@ -314,10 +238,25 @@ async fn only_one_daemon_runs_and_it_exits_when_idle() {
     .await;
 }
 
+#[tokio::test]
+async fn unused_control_ends_by_itself() {
+    let env = Env::with_config(
+        "expire",
+        "[safety]\ncontrol_idle_secs = 1\nmouse_deadband = 100000",
+    );
+    let agent = env.agent().await;
+    assert!(!act(&agent, None, idle_step()).await.is_error);
+    assert!(status(&agent).await.controlled);
+    eventually("control to expire", async || {
+        !status(&agent).await.controlled
+    })
+    .await;
+    assert_eq!(status(&agent).await.session, Some(SessionState::Idle));
+}
+
 #[test]
 fn broken_settings_are_reported_not_ignored() {
-    let env = Env::new("config");
-    std::fs::write(env.home.join("config.toml"), "[daemon]\nidle = 1").unwrap();
+    let env = Env::with_config("config", "[daemon]\nidle = 1");
     let output = env.command(&["mcp"]).output().unwrap();
     assert!(!output.status.success());
     assert!(output.stdout.is_empty(), "stdout is for the protocol only");

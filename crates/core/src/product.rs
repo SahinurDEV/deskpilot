@@ -10,4 +10,7 @@ pub const ENV_HOME: &str = "DESKPILOT_HOME";
 /// Separates parallel daemons of one user (used by tests).
 pub const ENV_INSTANCE: &str = "DESKPILOT_INSTANCE";
 
+/// Lets screenshots show our windows (used by tests).
+pub const ENV_VISIBLE: &str = "DESKPILOT_VISIBLE_IN_CAPTURE";
+
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

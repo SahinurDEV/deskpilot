@@ -2,13 +2,21 @@
 #![cfg(windows)]
 
 pub mod capture;
+mod clipboard;
 pub mod desktop;
 pub mod dpi;
+pub mod hooks;
+pub mod input;
+mod physical;
 pub mod pipe;
 pub mod probe;
 pub mod process;
 mod security;
+mod shell;
+pub mod testwin;
+pub mod ui;
 pub mod uia;
+mod vk;
 
 use dp_core::Error;
 

@@ -1,22 +1,27 @@
 //! Windows, menus and the mouse position.
 
-use crate::os_error;
-use dp_core::Result;
+use crate::{clipboard, hooks, os_error, security, shell};
 use dp_core::geometry::{Point, Rect};
-use dp_core::platform::{Desktop, Window, WindowId};
+use dp_core::platform::{App, Desktop, Window, WindowId};
+use dp_core::{Error, Result};
 use std::ffi::c_void;
 use std::path::Path;
+use std::time::Duration;
 use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, POINT, RECT};
 use windows::Win32::Graphics::Dwm::{
     DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute,
+};
+use windows::Win32::System::StationsAndDesktops::{
+    CloseDesktop, DESKTOP_CONTROL_FLAGS, DESKTOP_READOBJECTS, OpenInputDesktop,
 };
 use windows::Win32::System::Threading::{
     OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GW_OWNER, GWL_EXSTYLE, GetCursorPos, GetForegroundWindow, GetWindow,
-    GetWindowLongPtrW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic,
-    IsWindowVisible, WS_EX_LAYERED, WS_EX_TRANSPARENT,
+    EnumWindows, GA_ROOT, GW_OWNER, GWL_EXSTYLE, GetAncestor, GetClassNameW, GetCursorPos,
+    GetForegroundWindow, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowTextW,
+    GetWindowThreadProcessId, IsIconic, IsWindowVisible, SW_RESTORE, SetForegroundWindow,
+    ShowWindow, WS_EX_LAYERED, WS_EX_TRANSPARENT, WindowFromPoint,
 };
 use windows::core::{BOOL, PWSTR};
 
@@ -37,6 +42,13 @@ fn title_of(window: HWND) -> String {
     let mut buffer = [0u16; 512];
     // SAFETY: tolerates stale handles; the buffer length is passed along.
     let len = unsafe { GetWindowTextW(window, &mut buffer) };
+    String::from_utf16_lossy(&buffer[..len.max(0) as usize])
+}
+
+fn class_of(window: HWND) -> String {
+    let mut buffer = [0u16; 64];
+    // SAFETY: tolerates stale handles; the buffer length is passed along.
+    let len = unsafe { GetClassNameW(window, &mut buffer) };
     String::from_utf16_lossy(&buffer[..len.max(0) as usize])
 }
 
@@ -111,9 +123,13 @@ pub(crate) fn describe(window: HWND) -> Window {
     let pid = pid_of(window);
     // SAFETY: tolerates stale handles.
     let style = unsafe { GetWindowLongPtrW(window, GWL_EXSTYLE) } as u32;
+    let mut title = title_of(window);
+    if title.is_empty() && class_of(window) == "Shell_TrayWnd" {
+        title = "Taskbar".into();
+    }
     Window {
         id: window.0 as WindowId,
-        title: title_of(window),
+        title,
         app: app_of(pid),
         pid,
         bounds: bounds_of(window),
@@ -176,5 +192,75 @@ impl Desktop for WindowsDesktop {
         // SAFETY: `p` lives through the call.
         unsafe { GetCursorPos(&mut p) }.map_err(os_error("GetCursorPos"))?;
         Ok(Point { x: p.x, y: p.y })
+    }
+
+    fn window_at(&self, at: Point) -> Option<Window> {
+        // SAFETY: both calls accept any point and any window.
+        let window = unsafe { GetAncestor(WindowFromPoint(POINT { x: at.x, y: at.y }), GA_ROOT) };
+        (!window.is_invalid()).then(|| describe(window))
+    }
+
+    fn focus(&self, window: WindowId) -> Result<()> {
+        let window = hwnd(window);
+        // SAFETY: tolerates stale handles.
+        if unsafe { IsIconic(window) }.as_bool() {
+            // SAFETY: as above.
+            let _ = unsafe { ShowWindow(window, SW_RESTORE) };
+        }
+        for attempt in 0..3 {
+            // Windows lets only the process with the latest input change the
+            // active window; the hook check sends a harmless event.
+            hooks::is_working();
+            // SAFETY: tolerates stale handles.
+            unsafe {
+                let _ = SetForegroundWindow(window);
+                if GetForegroundWindow() == window {
+                    return Ok(());
+                }
+            }
+            std::thread::sleep(Duration::from_millis(30 << attempt));
+        }
+        Err(Error::NeedsUser(
+            "Windows did not let the window come to the front".into(),
+        ))
+    }
+
+    fn obstacle(&self, window: &Window) -> Option<String> {
+        // SAFETY: a query; the handle is closed at once.
+        let unlocked = unsafe {
+            OpenInputDesktop(DESKTOP_CONTROL_FLAGS(0), false, DESKTOP_READOBJECTS)
+                .and_then(|d| CloseDesktop(d))
+        };
+        if unlocked.is_err() {
+            return Some("the screen is locked or shows a system prompt".into());
+        }
+        security::is_more_trusted(window.pid).then(|| {
+            format!(
+                "\"{}\" runs as administrator and ignores other programs",
+                window.app
+            )
+        })
+    }
+
+    fn find_app(&self, name: &str) -> Result<Option<App>> {
+        shell::find_app(name)
+    }
+
+    fn open_app(&self, app: &App) -> Result<()> {
+        hooks::is_working(); // so that the new window may come to the front
+        shell::open(&app.launch)
+    }
+
+    fn open_url(&self, url: &str) -> Result<()> {
+        hooks::is_working();
+        shell::open(url)
+    }
+
+    fn clipboard(&self) -> Result<Option<String>> {
+        clipboard::read()
+    }
+
+    fn set_clipboard(&self, text: &str) -> Result<()> {
+        clipboard::write(text)
     }
 }

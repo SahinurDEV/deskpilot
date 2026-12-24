@@ -4,6 +4,7 @@
 pub mod config;
 pub mod error;
 pub mod geometry;
+pub mod keys;
 pub mod platform;
 pub mod product;
 pub mod protocol;

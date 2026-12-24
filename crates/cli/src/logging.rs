@@ -28,9 +28,10 @@ pub fn init(paths: &Paths, level: LogLevel, role: &str, console: Console) -> any
         }
     };
     // Libraries stay at `warn`: at lower levels they log message contents.
+    // "actions" is the record of what the agent and the user did.
     let (slug, ours) = (dp_core::product::SLUG, level.as_str());
     let filter = EnvFilter::try_new(format!(
-        "warn,{slug}={ours},dp_core={ours},dp_engine={ours},\
+        "warn,actions=info,{slug}={ours},dp_core={ours},dp_engine={ours},\
          dp_platform_windows={ours},dp_daemon={ours},dp_mcp={ours}"
     ))?;
     tracing_subscriber::fmt()

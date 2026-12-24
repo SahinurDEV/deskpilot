@@ -17,6 +17,7 @@ dp-core.workspace = true
 fast_image_resize.workspace = true
 jpeg-encoder.workspace = true
 thiserror.workspace = true
+serde_json.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]

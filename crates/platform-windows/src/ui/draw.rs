@@ -1,0 +1,195 @@
+//! A few drawing helpers on top of GDI.
+
+use dp_core::geometry::{Point, Rect};
+use windows::Win32::Foundation::{COLORREF, POINT, RECT};
+use windows::Win32::Graphics::Gdi::*;
+use windows::core::w;
+
+pub const fn rgb(r: u8, g: u8, b: u8) -> COLORREF {
+    COLORREF(r as u32 | (g as u32) << 8 | (b as u32) << 16)
+}
+
+pub const BACKGROUND: COLORREF = rgb(27, 31, 46);
+pub const FIELD: COLORREF = rgb(43, 49, 70);
+pub const TEXT: COLORREF = rgb(236, 239, 247);
+pub const MUTED: COLORREF = rgb(160, 168, 190);
+pub const TEAL: COLORREF = rgb(22, 163, 145);
+pub const AMBER: COLORREF = rgb(240, 160, 30);
+pub const RED: COLORREF = rgb(205, 62, 62);
+pub const GREY: COLORREF = rgb(76, 84, 110);
+
+pub fn to_win(r: &Rect) -> RECT {
+    RECT {
+        left: r.left,
+        top: r.top,
+        right: r.right,
+        bottom: r.bottom,
+    }
+}
+
+/// Draws while a window paints itself.
+pub struct Canvas {
+    pub dc: HDC,
+}
+
+/// Selects a GDI object and, when dropped, restores the old and deletes it.
+struct Selected {
+    dc: HDC,
+    object: HGDIOBJ,
+    old: HGDIOBJ,
+}
+
+impl Selected {
+    fn new(dc: HDC, object: HGDIOBJ) -> Self {
+        // SAFETY: the canvas owns a valid device context for its lifetime.
+        let old = unsafe { SelectObject(dc, object) };
+        Self { dc, object, old }
+    }
+}
+
+impl Drop for Selected {
+    fn drop(&mut self) {
+        // SAFETY: restores what was selected before, then deletes an object
+        // that is no longer in use.
+        unsafe {
+            SelectObject(self.dc, self.old);
+            let _ = DeleteObject(self.object);
+        }
+    }
+}
+
+// SAFETY (this whole block): `dc` is valid while the canvas exists, objects
+// are selected through `Selected`, and pointers refer to live locals.
+impl Canvas {
+    pub fn fill(&self, area: &Rect, color: COLORREF) {
+        // SAFETY: see above; the brush is deleted after use.
+        unsafe {
+            let brush = CreateSolidBrush(color);
+            FillRect(self.dc, &to_win(area), brush);
+            let _ = DeleteObject(brush.into());
+        }
+    }
+
+    pub fn round(&self, area: &Rect, color: COLORREF, radius: i32) {
+        // SAFETY: see above.
+        let _pen = Selected::new(self.dc, unsafe { CreatePen(PS_SOLID, 1, color) }.into());
+        // SAFETY: see above.
+        let _brush = Selected::new(self.dc, unsafe { CreateSolidBrush(color) }.into());
+        // SAFETY: see above.
+        let _ = unsafe {
+            RoundRect(
+                self.dc,
+                area.left,
+                area.top,
+                area.right,
+                area.bottom,
+                radius,
+                radius,
+            )
+        };
+    }
+
+    /// An outline of a box or, if `ellipse`, the ellipse inside it.
+    pub fn outline(&self, area: &Rect, color: COLORREF, width: i32, ellipse: bool) {
+        // SAFETY: see above.
+        let _pen = Selected::new(self.dc, unsafe { CreatePen(PS_SOLID, width, color) }.into());
+        let Rect {
+            left,
+            top,
+            right,
+            bottom,
+        } = *area;
+        // SAFETY: see above; a stock brush needs no deletion.
+        let _ = unsafe {
+            SelectObject(self.dc, GetStockObject(NULL_BRUSH));
+            if ellipse {
+                Ellipse(self.dc, left, top, right, bottom)
+            } else {
+                Rectangle(self.dc, left, top, right, bottom)
+            }
+        };
+    }
+
+    pub fn arrow(&self, from: Point, to: Point, color: COLORREF, width: i32) {
+        let (dx, dy) = (f64::from(to.x - from.x), f64::from(to.y - from.y));
+        let length = dx.hypot(dy).max(1.0);
+        let (ux, uy) = (dx / length, dy / length);
+        let head = f64::from(width) * 4.0;
+        let at = |along: f64, aside: f64| POINT {
+            x: to.x - (ux * along - uy * aside) as i32,
+            y: to.y - (uy * along + ux * aside) as i32,
+        };
+        let base = at(head * 0.8, 0.0);
+        // SAFETY: see above.
+        let _pen = Selected::new(self.dc, unsafe { CreatePen(PS_SOLID, width, color) }.into());
+        // SAFETY: see above.
+        unsafe {
+            let _ = MoveToEx(self.dc, from.x, from.y, None);
+            let _ = LineTo(self.dc, base.x, base.y);
+        }
+        // SAFETY: see above.
+        let _thin = Selected::new(self.dc, unsafe { CreatePen(PS_SOLID, 1, color) }.into());
+        // SAFETY: see above.
+        let _brush = Selected::new(self.dc, unsafe { CreateSolidBrush(color) }.into());
+        let tip = POINT { x: to.x, y: to.y };
+        // SAFETY: see above.
+        let _ = unsafe { Polygon(self.dc, &[tip, at(head, head * 0.5), at(head, -head * 0.5)]) };
+    }
+
+    /// Draws text and returns its height. With `measure` nothing is drawn.
+    pub fn text(&self, text: &str, area: &Rect, style: TextStyle, measure: bool) -> Rect {
+        // SAFETY: see above.
+        let font = unsafe {
+            CreateFontW(
+                -style.size,
+                0,
+                0,
+                0,
+                if style.bold { 600 } else { 400 },
+                0,
+                0,
+                0,
+                DEFAULT_CHARSET,
+                OUT_DEFAULT_PRECIS,
+                CLIP_DEFAULT_PRECIS,
+                CLEARTYPE_QUALITY,
+                0,
+                w!("Segoe UI"),
+            )
+        };
+        let _font = Selected::new(self.dc, font.into());
+        let mut flags = DT_NOPREFIX;
+        flags |= if style.wrap {
+            DT_WORDBREAK | DT_EDITCONTROL
+        } else {
+            DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS
+        };
+        if style.center {
+            flags |= DT_CENTER;
+        }
+        if measure {
+            flags |= DT_CALCRECT;
+        }
+        // The ellipsis flag may write a few characters past the text.
+        let mut wide: Vec<u16> = text.encode_utf16().collect();
+        let mut r = to_win(area);
+        if !wide.is_empty() {
+            // SAFETY: see above; the slice carries its own length.
+            unsafe {
+                SetBkMode(self.dc, TRANSPARENT);
+                SetTextColor(self.dc, style.color);
+                DrawTextW(self.dc, &mut wide, &mut r, flags);
+            }
+        }
+        Rect::new(r.left, r.top, r.right, r.bottom)
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct TextStyle {
+    pub size: i32,
+    pub color: COLORREF,
+    pub bold: bool,
+    pub wrap: bool,
+    pub center: bool,
+}

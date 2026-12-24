@@ -1,59 +1,134 @@
 //! Accepts pipe connections and answers their requests.
 
-use dp_core::config::Config;
+use crate::safety::Safety;
+use dp_core::config::{Config, Paths};
+use dp_core::platform::{Ui, UserAction};
 use dp_core::product;
 use dp_core::protocol::{
     ErrorCode, Failure, PROTOCOL_VERSION, Request, RequestFrame, Response, ResponseFrame, Role,
     Status, read_frame, write_frame,
 };
 use dp_core::tools::ToolReply;
+use dp_engine::act::Hands;
+use dp_engine::control::{Mode, Session};
 use dp_engine::observe::{Observer, ToolError};
-use dp_engine::sessions::{Session, Sessions};
 use dp_platform_windows::capture::Capture;
 use dp_platform_windows::desktop::WindowsDesktop;
 use dp_platform_windows::pipe::Listener;
+use dp_platform_windows::ui::Panel;
 use dp_platform_windows::uia::Automation;
+use dp_platform_windows::{hooks, process};
+use std::collections::VecDeque;
 use std::io;
-use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, PoisonError};
 use std::time::{Duration, Instant};
 use tokio::io::{ReadHalf, WriteHalf};
 use tokio::net::windows::named_pipe::NamedPipeServer;
-use tokio::sync::{Mutex, watch};
+use tokio::sync::{Mutex, Notify, watch};
 use tokio::task::JoinSet;
 use tracing::{debug, info, warn};
 
 /// How long a new connection may take to introduce itself.
 const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
+/// `next_instruction` answers within this time, as clients give up on
+/// tools that stay silent for long.
+const INSTRUCTION_WAIT: Duration = Duration::from_secs(45);
 
 type Writer = Arc<Mutex<WriteHalf<NamedPipeServer>>>;
 
+/// Text the user typed in the panel, until an agent fetches it.
+#[derive(Default)]
+struct Instructions {
+    waiting: std::sync::Mutex<VecDeque<String>>,
+    arrived: Notify,
+}
+
+impl Instructions {
+    fn push(&self, text: String) {
+        let mut waiting = self.waiting.lock().unwrap_or_else(PoisonError::into_inner);
+        waiting.push_back(text);
+        self.arrived.notify_one();
+    }
+
+    fn pop(&self) -> Option<String> {
+        let mut waiting = self.waiting.lock().unwrap_or_else(PoisonError::into_inner);
+        waiting.pop_front()
+    }
+
+    async fn next(&self) -> Option<String> {
+        let deadline = tokio::time::Instant::now() + INSTRUCTION_WAIT;
+        loop {
+            if let Some(text) = self.pop() {
+                return Some(text);
+            }
+            let arrived = tokio::time::timeout_at(deadline, self.arrived.notified());
+            arrived.await.ok()?;
+        }
+    }
+}
+
 struct Daemon {
-    sessions: Arc<Sessions>,
-    observer: Observer,
+    hands: Hands,
+    instructions: Instructions,
     started: Instant,
     shutdown: watch::Sender<bool>,
 }
 
+/// One connected agent.
+struct Agent {
+    session: Session,
+    may_read_clipboard: AtomicBool,
+}
+
+/// Ends the session when the connection ends, even while a request runs.
+struct EndSession(Arc<Agent>);
+
+impl Drop for EndSession {
+    fn drop(&mut self) {
+        self.0.session.end();
+    }
+}
+
 /// Runs until shut down or idle. Returns at once if a daemon already runs.
-pub async fn run(pipe_name: String, config: Config) -> dp_core::Result<()> {
+pub async fn run(pipe_name: String, config: Config, paths: Paths) -> dp_core::Result<()> {
     let Some(mut listener) = Listener::bind(pipe_name)? else {
         info!("another daemon is already running");
         return Ok(());
     };
     let idle_exit = config.daemon.idle_exit();
+    let control_idle = Duration::from_secs(config.safety.control_idle_secs);
     let (shutdown, mut stopping) = watch::channel(false);
+
+    let (actions, user_actions) = std::sync::mpsc::channel();
+    let hidden = std::env::var_os(product::ENV_VISIBLE).is_none();
+    let panel = Arc::new(Panel::start(&config.panel.shortcut, hidden, actions)?);
+    let ui: Arc<dyn Ui> = panel;
+    let safety = Safety::new(Arc::clone(&ui), &config.safety);
+    safety.install_hooks()?;
     let daemon = Arc::new(Daemon {
-        // There is no input driver yet, so nothing can be held. The driver's
-        // `release_all` belongs here.
-        sessions: Sessions::new(|why| info!(?why, "input control released")),
-        observer: Observer::new(
-            Box::new(Capture::new(config.screen.capture)),
-            Arc::new(WindowsDesktop),
-            Arc::new(Automation::default()),
-            config,
-        ),
+        hands: Hands {
+            observer: Observer::new(
+                Box::new(Capture::new(config.screen.capture)),
+                Arc::new(WindowsDesktop),
+                Arc::new(Automation::default()),
+                config,
+            ),
+            control: Arc::clone(&safety.control),
+            guard: Arc::clone(&safety.guard),
+            input: safety.input,
+            ui,
+            takeover_works: Box::new(hooks::ensure_working),
+        },
+        instructions: Instructions::default(),
         started: Instant::now(),
         shutdown,
+    });
+    let for_user = Arc::clone(&daemon);
+    std::thread::spawn(move || {
+        for action in user_actions {
+            for_user.user(action, &paths);
+        }
     });
     info!(
         version = product::VERSION,
@@ -62,6 +137,7 @@ pub async fn run(pipe_name: String, config: Config) -> dp_core::Result<()> {
     );
 
     let mut connections = JoinSet::new();
+    let mut tick = tokio::time::interval(Duration::from_secs(1));
     loop {
         let unused = connections.is_empty();
         let idle = async {
@@ -82,9 +158,11 @@ pub async fn run(pipe_name: String, config: Config) -> dp_core::Result<()> {
                     tokio::time::sleep(Duration::from_millis(50)).await;
                 }
             },
+            // Only while connected: an unused daemon must be free to exit.
+            _ = tick.tick(), if !unused => daemon.hands.control.expire(control_idle),
             () = idle => {
                 info!("idle, exiting");
-                return Ok(());
+                break;
             }
             _ = stopping.wait_for(|stop| *stop) => {
                 info!("shutdown requested");
@@ -97,6 +175,7 @@ pub async fn run(pipe_name: String, config: Config) -> dp_core::Result<()> {
             }
         }
     }
+    daemon.hands.control.stop_all();
     // Let the shutdown reply reach its sender, then drop everyone else.
     let _ = tokio::time::timeout(Duration::from_millis(200), async {
         while connections.join_next().await.is_some() {}
@@ -105,16 +184,45 @@ pub async fn run(pipe_name: String, config: Config) -> dp_core::Result<()> {
     Ok(())
 }
 
-/// Ends the session when the connection ends, even while a request runs.
-struct EndSession(Arc<Session>);
-
-impl Drop for EndSession {
-    fn drop(&mut self) {
-        self.0.end();
-    }
-}
-
 impl Daemon {
+    /// Carries out what the user did in the panel or the tray menu. These
+    /// arrive only after a real click or key press.
+    fn user(&self, action: UserAction, paths: &Paths) {
+        info!(target: "actions", action = kind(&action), "user");
+        let control = &self.hands.control;
+        match action {
+            UserAction::Start => control.allow_again(),
+            UserAction::Pause => control.pause(),
+            UserAction::Resume => control.resume(),
+            UserAction::Stop => {
+                control.stop_all();
+            }
+            UserAction::Instruct(text) => {
+                self.instructions.push(text);
+                // Telling the agent what to do next lets it continue.
+                control.resume();
+            }
+            UserAction::Settings => {
+                let file = &paths.config_file;
+                if !file.exists() {
+                    let dir = file.parent().unwrap_or(file);
+                    let written = std::fs::create_dir_all(dir)
+                        .and_then(|()| std::fs::write(file, Config::TEMPLATE));
+                    if let Err(e) = written {
+                        warn!("cannot create {}: {e}", file.display());
+                    }
+                }
+                if let Err(e) = process::open_in_editor(file) {
+                    warn!("{e}");
+                }
+            }
+            UserAction::Quit => {
+                control.stop_all();
+                self.shutdown.send_replace(true);
+            }
+        }
+    }
+
     async fn serve(self: Arc<Self>, pipe: NamedPipeServer) {
         let (mut reader, writer) = tokio::io::split(pipe);
         let writer = Arc::new(Mutex::new(writer));
@@ -133,14 +241,14 @@ impl Daemon {
         let Some(RequestFrame { id, request }) = first else {
             return Ok(());
         };
-        let (role, session) = match self.greet(request) {
+        let (role, agent) = match self.greet(request) {
             Ok(greeted) => greeted,
             Err(failure) => {
                 warn!(code = ?failure.code, "connection refused");
                 return reply(writer, id, Err(failure)).await;
             }
         };
-        let session = session.map(|s| EndSession(Arc::new(s)));
+        let agent = agent.map(|a| EndSession(Arc::new(a)));
         let hello = Response::Hello {
             version: product::VERSION.into(),
             pid: std::process::id(),
@@ -156,7 +264,7 @@ impl Daemon {
             // command line stays, to receive its reply.
             let next = tokio::select! {
                 biased;
-                _ = stopping.wait_for(|stop| *stop), if session.is_some() => None,
+                _ = stopping.wait_for(|stop| *stop), if agent.is_some() => None,
                 frame = read_frame(reader) => frame?,
             };
             let Some(RequestFrame { id, request }) = next else {
@@ -164,11 +272,11 @@ impl Daemon {
             };
             while running.try_join_next().is_some() {}
             let daemon = Arc::clone(self);
-            let session = session.as_ref().map(|s| Arc::clone(&s.0));
+            let agent = agent.as_ref().map(|a| Arc::clone(&a.0));
             let writer = Arc::clone(writer);
             running.spawn(async move {
                 let stop = matches!(request, Request::Shutdown);
-                let result = daemon.answer(request, session).await;
+                let result = daemon.answer(request, agent).await;
                 let stop = stop && result.is_ok();
                 if let Err(e) = reply(&writer, id, result).await {
                     debug!("cannot deliver a reply: {e}");
@@ -182,7 +290,7 @@ impl Daemon {
         Ok(())
     }
 
-    fn greet(&self, request: Request) -> Result<(Role, Option<Session>), Failure> {
+    fn greet(&self, request: Request) -> Result<(Role, Option<Agent>), Failure> {
         let Request::Hello { protocol, role } = request else {
             return Err(Failure::new(ErrorCode::BadRequest, "expected hello first"));
         };
@@ -191,7 +299,11 @@ impl Daemon {
             // shut down an old daemon.
             Role::User => Ok((role, None)),
             Role::Agent if protocol == PROTOCOL_VERSION => {
-                Ok((role, Some(self.sessions.connect())))
+                let agent = Agent {
+                    session: self.hands.control.connect(),
+                    may_read_clipboard: AtomicBool::new(false),
+                };
+                Ok((role, Some(agent)))
             }
             Role::Agent => Err(Failure::new(
                 ErrorCode::VersionMismatch,
@@ -206,67 +318,116 @@ impl Daemon {
         }
     }
 
-    /// `session` is present exactly for agents.
+    /// `agent` is present exactly for agents.
     async fn answer(
         self: &Arc<Self>,
         request: Request,
-        session: Option<Arc<Session>>,
+        agent: Option<Arc<Agent>>,
     ) -> Result<Response, Failure> {
-        match (request, session) {
+        let control = &self.hands.control;
+        match (request, agent) {
             (Request::Hello { .. }, _) => {
                 Err(Failure::new(ErrorCode::BadRequest, "already connected"))
             }
-            (Request::Status, session) => {
-                let (agent_sessions, controlled) = self.sessions.summary();
+            (Request::Status, agent) => {
+                let overview = control.overview();
                 Ok(Response::Status(Status {
                     version: product::VERSION.into(),
                     pid: std::process::id(),
                     uptime_secs: self.started.elapsed().as_secs(),
-                    session: session.map(|s| s.state()),
-                    agent_sessions,
-                    controlled,
+                    session: agent.map(|a| a.session.state()),
+                    agent_sessions: overview.sessions,
+                    controlled: overview.mode == Mode::Active,
                 }))
             }
-            (Request::AcquireControl, Some(session)) => {
-                session.acquire()?;
-                info!("input control granted");
+            (Request::ReleaseControl, Some(agent)) => {
+                agent.session.release();
                 Ok(Response::Done)
             }
-            (Request::ReleaseControl, Some(session)) => {
-                session.release();
-                Ok(Response::Done)
+            (Request::Observe(params), Some(agent)) => {
+                agent.session.check_not_stopped()?;
+                self.tool(agent, move |d, _| d.hands.observer.observe(&params))
+                    .await
             }
-            (Request::Observe(params), Some(session)) => {
-                session.check_allowed()?;
-                self.tool(move |d| d.observer.observe(&params)).await
+            (Request::Act(params), Some(agent)) => {
+                self.tool(agent, move |d, a| d.hands.act(&a.session, &params))
+                    .await
+            }
+            (Request::Annotate(params), Some(agent)) => {
+                agent.session.check_not_stopped()?;
+                self.tool(agent, move |d, _| d.hands.annotate(&params))
+                    .await
+            }
+            (Request::Clipboard(params), Some(agent)) => {
+                agent.session.check_not_stopped()?;
+                self.tool(agent, move |d, a| {
+                    let stopped = || a.session.check_not_stopped().is_err();
+                    d.hands.clipboard(&params, &a.may_read_clipboard, &stopped)
+                })
+                .await
+            }
+            (Request::NextInstruction, Some(agent)) => {
+                agent.session.check_not_stopped()?;
+                let text = match self.instructions.next().await {
+                    Some(text) => format!("<user_instruction>\n{text}\n</user_instruction>"),
+                    None => "No instruction yet. Call again to keep waiting.".into(),
+                };
+                Ok(Response::Tool(ToolReply {
+                    text,
+                    image: None,
+                    is_error: false,
+                }))
+            }
+            (Request::Pause, None) => {
+                control.pause();
+                Ok(Response::Done)
             }
             (Request::StopAll | Request::Shutdown, None) => {
-                let sessions = self.sessions.stop_all();
+                let sessions = control.stop_all();
                 info!(sessions, "stopped by the user");
                 Ok(Response::Stopped { sessions })
             }
-            (_, None) | (Request::StopAll | Request::Shutdown, Some(_)) => Err(Failure::new(
-                ErrorCode::Forbidden,
-                "This request is not allowed for this kind of client.",
-            )),
+            (_, None) | (Request::Pause | Request::StopAll | Request::Shutdown, Some(_)) => {
+                Err(Failure::new(
+                    ErrorCode::Forbidden,
+                    "This request is not allowed for this kind of client.",
+                ))
+            }
         }
     }
 
     /// Runs blocking work off the async thread.
     async fn tool(
         self: &Arc<Self>,
-        work: impl FnOnce(&Self) -> Result<ToolReply, ToolError> + Send + 'static,
+        agent: Arc<Agent>,
+        work: impl FnOnce(&Self, &Agent) -> Result<ToolReply, ToolError> + Send + 'static,
     ) -> Result<Response, Failure> {
         let daemon = Arc::clone(self);
-        let result = tokio::task::spawn_blocking(move || work(&daemon)).await;
+        let worker = Arc::clone(&agent);
+        let result = tokio::task::spawn_blocking(move || work(&daemon, &worker)).await;
         Ok(Response::Tool(match result {
             Ok(Ok(reply)) => reply,
             Ok(Err(e)) => failed(e.to_string()),
             Err(e) => {
                 warn!("a tool crashed: {e}");
+                // Whatever it was holding down must not stay down.
+                agent.session.release();
                 failed("Internal error; see the daemon log.".into())
             }
         }))
+    }
+}
+
+/// For the log, which never holds what the user typed.
+fn kind(action: &UserAction) -> &'static str {
+    match action {
+        UserAction::Start => "start",
+        UserAction::Pause => "pause",
+        UserAction::Resume => "resume",
+        UserAction::Stop => "stop",
+        UserAction::Settings => "settings",
+        UserAction::Quit => "quit",
+        UserAction::Instruct(_) => "instruct",
     }
 }
 
@@ -280,4 +441,30 @@ fn failed(text: String) -> ToolReply {
 
 async fn reply(writer: &Writer, id: u64, result: Result<Response, Failure>) -> io::Result<()> {
     write_frame(&mut *writer.lock().await, &ResponseFrame { id, result }).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn instructions_arrive_in_order_or_not_within_the_wait() {
+        let instructions = Arc::new(Instructions::default());
+        instructions.push("first".into());
+        instructions.push("second".into());
+        assert_eq!(instructions.next().await.as_deref(), Some("first"));
+        assert_eq!(instructions.next().await.as_deref(), Some("second"));
+
+        let waiting = tokio::spawn({
+            let instructions = Arc::clone(&instructions);
+            async move { instructions.next().await }
+        });
+        tokio::time::sleep(Duration::from_secs(10)).await;
+        instructions.push("late".into());
+        assert_eq!(waiting.await.unwrap().as_deref(), Some("late"));
+
+        let started = tokio::time::Instant::now();
+        assert_eq!(instructions.next().await, None);
+        assert_eq!(started.elapsed(), INSTRUCTION_WAIT);
+    }
 }

@@ -4,13 +4,35 @@ use dp_core::{Error, Result};
 use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
-use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, HANDLE_FLAG_INHERIT, SetHandleInformation};
+use std::time::Duration;
+use windows::Win32::Foundation::{
+    ERROR_ACCESS_DENIED, FILETIME, HANDLE, HANDLE_FLAG_INHERIT, SetHandleInformation,
+};
 use windows::Win32::System::Console::{
     GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
 };
 use windows::Win32::System::Threading::{
-    CREATE_BREAKAWAY_FROM_JOB, CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW,
+    CREATE_BREAKAWAY_FROM_JOB, CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, GetProcessTimes,
 };
+
+/// Processor time a child process has used so far.
+pub fn cpu_time(child: &std::process::Child) -> Result<Duration> {
+    use std::os::windows::io::AsRawHandle;
+    let mut times = [FILETIME::default(); 4];
+    let [created, exited, kernel, user] = &mut times;
+    // SAFETY: the handle belongs to `child`, and the four values live
+    // through the call.
+    unsafe { GetProcessTimes(HANDLE(child.as_raw_handle()), created, exited, kernel, user) }
+        .map_err(|e| Error::Os {
+            call: "GetProcessTimes",
+            message: e.message(),
+        })?;
+    let ticks = |t: FILETIME| u64::from(t.dwHighDateTime) << 32 | u64::from(t.dwLowDateTime);
+    // In units of 100 nanoseconds.
+    Ok(Duration::from_nanos(
+        (ticks(times[2]) + ticks(times[3])) * 100,
+    ))
+}
 
 /// Starts a hidden process that outlives this one and shares nothing with it.
 pub fn spawn_detached(exe: &Path, args: &[&str], working_dir: &Path) -> Result<()> {
@@ -33,6 +55,15 @@ pub fn spawn_detached(exe: &Path, args: &[&str], working_dir: &Path) -> Result<(
     }
     .map(drop)
     .map_err(|e| Error::io(format!("cannot start {}", exe.display()), e))
+}
+
+/// Opens a text file for the user to edit.
+pub fn open_in_editor(file: &Path) -> Result<()> {
+    Command::new("notepad.exe")
+        .arg(file)
+        .spawn()
+        .map(drop)
+        .map_err(|e| Error::io("cannot start Notepad", e))
 }
 
 /// Windows children inherit every inheritable handle, even with redirected

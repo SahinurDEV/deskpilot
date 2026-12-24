@@ -3,7 +3,7 @@
 //! Each frame is a little-endian `u32` length followed by that many bytes of
 //! JSON. A connection starts with [`Request::Hello`].
 
-use crate::tools::{ObserveParams, ToolReply};
+use crate::tools::{ActParams, AnnotateParams, ClipboardParams, ObserveParams, ToolReply};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::io;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -29,12 +29,19 @@ pub enum Request {
         role: Role,
     },
     Status,
-    /// Agent: become the one session that controls input.
-    AcquireControl,
     /// Agent: give control back.
     ReleaseControl,
     /// Agent: read the screen.
     Observe(ObserveParams),
+    /// Agent: run steps.
+    Act(ActParams),
+    Annotate(AnnotateParams),
+    Clipboard(ClipboardParams),
+    /// Agent: wait for text the user typed in the panel.
+    NextInstruction,
+    /// User: make agents wait. Deliberately there is no request to resume:
+    /// that takes a real click in the panel.
+    Pause,
     /// User: end every agent session.
     StopAll,
     /// User: end every agent session and exit the daemon.
@@ -64,6 +71,8 @@ pub enum SessionState {
     Idle,
     /// Controls input.
     Controlling,
+    /// The user has taken over; every agent waits.
+    PausedByUser,
     /// The user stopped it; it cannot take control again.
     StoppedByUser,
 }
@@ -86,6 +95,7 @@ pub struct Status {
 pub enum ErrorCode {
     Busy,
     StoppedByUser,
+    PausedByUser,
     Forbidden,
     VersionMismatch,
     BadRequest,

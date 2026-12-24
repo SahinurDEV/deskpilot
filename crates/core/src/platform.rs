@@ -2,6 +2,7 @@
 
 use crate::Result;
 use crate::geometry::{Monitor, Point, Rect};
+use crate::keys::Key;
 use std::time::Duration;
 
 /// A captured image, 8-bit BGRA without row padding.
@@ -44,6 +45,57 @@ pub trait Desktop: Send + Sync {
     /// Menus and other popups that belong to a window, frontmost first.
     fn popups(&self, of: WindowId) -> Vec<Window>;
     fn cursor(&self) -> Result<Point>;
+    /// The top-level window at a point, including our own.
+    fn window_at(&self, at: Point) -> Option<Window>;
+    /// Brings a window to the front.
+    fn focus(&self, window: WindowId) -> Result<()>;
+    /// Why input would not reach this window, for example because it runs as
+    /// administrator. `None` if it would.
+    fn obstacle(&self, window: &Window) -> Option<String>;
+    /// Full name of an installed app that matches, if any.
+    fn find_app(&self, name: &str) -> Result<Option<App>>;
+    fn open_app(&self, app: &App) -> Result<()>;
+    /// `url` must have been checked before.
+    fn open_url(&self, url: &str) -> Result<()>;
+    fn clipboard(&self) -> Result<Option<String>>;
+    fn set_clipboard(&self, text: &str) -> Result<()>;
+}
+
+/// An app from the Start menu.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct App {
+    pub name: String,
+    /// How the system starts it.
+    pub launch: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MouseButton {
+    Left,
+    Right,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Input {
+    Move(Point),
+    Button(MouseButton, bool),
+    /// Notches down and to the right.
+    Scroll {
+        down: f32,
+        right: f32,
+    },
+    Key(Key, bool),
+    /// A character independent of the keyboard layout.
+    Text(char),
+}
+
+pub trait InputDriver: Send + Sync {
+    /// Sends the events together if `allowed` still holds. Returns whether
+    /// they were sent. No other input or release can come between.
+    fn send(&self, events: &[Input], allowed: &dyn Fn() -> bool) -> Result<bool>;
+    /// Releases every key and button this driver holds. Safe to call at any
+    /// time, from any thread, more than once.
+    fn release_all(&self);
 }
 
 /// One element of the accessibility tree.
@@ -62,11 +114,80 @@ pub struct Element {
     pub selected: bool,
     pub expanded: Option<bool>,
     pub bounds: Rect,
-    pub pid: u32,
+    /// Top-level window it was found in; 0 if unknown.
+    pub window: WindowId,
 }
 
 /// Every call gives up after a fixed time, so a frozen app cannot block us.
 pub trait UiTree: Send + Sync {
     /// On-screen elements of a window, in tree order.
     fn elements(&self, window: WindowId) -> Result<Vec<Element>>;
+    /// The element as it is now; `None` if it no longer exists.
+    fn refresh(&self, id: u64) -> Result<Option<Element>>;
+    fn at_point(&self, at: Point) -> Result<Option<Element>>;
+    fn focused(&self) -> Result<Option<Element>>;
+    /// Presses, toggles or selects without the mouse. `false`: not supported.
+    fn invoke(&self, id: u64) -> Result<bool>;
+    /// Replaces the text. `false`: not supported.
+    fn set_value(&self, id: u64, text: &str) -> Result<bool>;
+    /// Scrolls it into view if its container supports that.
+    fn reveal(&self, id: u64) -> Result<()>;
+}
+
+/// Something the user's own hardware did. Injected input never gets here.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Physical {
+    Key {
+        escape: bool,
+        down: bool,
+    },
+    /// A mouse button or the wheel, outside our own windows.
+    Button,
+    /// Mouse movement in pixels.
+    Move {
+        distance: f64,
+    },
+}
+
+/// What the user asked for in our own windows, with real hardware.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UserAction {
+    /// Let stopped agents continue.
+    Start,
+    Pause,
+    Resume,
+    Stop,
+    Settings,
+    Quit,
+    /// Text for the agent, which may also continue.
+    Instruct(String),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Light {
+    /// No agent is connected, or none is active.
+    Idle,
+    Active,
+    Paused,
+    Stopped,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Shape {
+    Box(Rect),
+    Circle(Rect),
+    Arrow { from: Point, to: Point },
+    Text { at: Point, text: String },
+}
+
+/// Our own windows.
+pub trait Ui: Send + Sync {
+    fn light(&self, light: Light);
+    /// What the agent is doing, for the panel.
+    fn step(&self, text: &str);
+    /// Marks the agent's target.
+    fn highlight(&self, area: Option<Rect>);
+    fn annotate(&self, shapes: Vec<Shape>, expire_after: Duration);
+    /// Asks the user. Only their hardware can answer; silence means no.
+    fn confirm(&self, question: &str, timeout: Duration, cancelled: &dyn Fn() -> bool) -> bool;
 }

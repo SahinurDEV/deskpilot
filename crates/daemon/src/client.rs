@@ -117,7 +117,11 @@ impl Client {
     /// Sends one request and waits for its answer.
     pub async fn call(&self, request: Request) -> Result<Response, ClientError> {
         let limit = match request {
-            Request::Observe(_) => TOOL_TIMEOUT,
+            Request::Observe(_)
+            | Request::Act(_)
+            | Request::Annotate(_)
+            | Request::Clipboard(_)
+            | Request::NextInstruction => TOOL_TIMEOUT,
             _ => QUICK_TIMEOUT,
         };
         let closed = || io::Error::from(io::ErrorKind::UnexpectedEof);

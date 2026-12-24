@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 mod bench;
+mod connect;
 mod doctor;
 mod logging;
 
@@ -28,10 +29,19 @@ enum Command {
     Mcp,
     /// Run the background process. Started automatically when needed.
     Daemon,
+    /// Add this program to an AI client's MCP servers.
+    Connect {
+        client: connect::ClientApp,
+        /// Show the change without writing anything.
+        #[arg(long)]
+        print: bool,
+    },
     /// Check that everything works on this computer.
     Doctor,
     /// Measure speed on this computer.
     Bench,
+    /// Make AI sessions wait. Only the panel's Resume button lets them go on.
+    Pause,
     /// End every AI session now.
     Stop {
         /// Also exit the background process.
@@ -62,7 +72,7 @@ fn main() -> anyhow::Result<ExitCode> {
         Command::Daemon => {
             let config = load()?;
             logging::init(&paths, config.log.level, "daemon", Console::Off)?;
-            let result = runtime.block_on(dp_daemon::server::run(pipe_name, config));
+            let result = runtime.block_on(dp_daemon::server::run(pipe_name, config, paths.clone()));
             if let Err(e) = &result {
                 tracing::error!("daemon failed: {e}");
             }
@@ -76,10 +86,20 @@ fn main() -> anyhow::Result<ExitCode> {
                 ExitCode::FAILURE
             });
         }
+        Command::Connect { client, print } => connect::run(client, print)?,
         Command::Bench => bench::run(&load()?)?,
+        Command::Pause => say(&runtime.block_on(pause(&pipe_name))?),
         Command::Stop { daemon } => say(&runtime.block_on(stop(&pipe_name, daemon))?),
     }
     Ok(ExitCode::SUCCESS)
+}
+
+async fn pause(pipe_name: &str) -> anyhow::Result<String> {
+    let Some(client) = Client::connect(pipe_name, Role::User).await? else {
+        return Ok("Nothing to pause: the daemon is not running.".into());
+    };
+    client.call(Request::Pause).await?;
+    Ok("Paused. Press Resume in the panel to let the AI continue.".into())
 }
 
 async fn stop(pipe_name: &str, daemon: bool) -> anyhow::Result<String> {

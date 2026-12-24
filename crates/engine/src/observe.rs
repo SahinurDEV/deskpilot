@@ -3,12 +3,12 @@
 use crate::picture::{self, PictureError};
 use crate::states::{self, State, States};
 use dp_core::config::Config;
-use dp_core::geometry::{Point, Rect, View};
+use dp_core::geometry::{Monitor, Point, Rect, View};
 use dp_core::platform::{Desktop, Element, Eyes, Frame, UiTree, Window};
 use dp_core::tools::{ObserveMode, ObserveParams, ToolReply};
 use std::fmt::Write;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// A problem the model should read and react to.
 #[derive(Debug, thiserror::Error)]
@@ -68,6 +68,38 @@ impl Observer {
         let changes = vision.eyes.changes(area, timeout)?;
         vision.states.note_changes(&changes);
         Ok(changes)
+    }
+
+    pub fn monitors(&self) -> dp_core::Result<Vec<Monitor>> {
+        lock(&self.vision).eyes.monitors()
+    }
+
+    /// Waits until the screen has been calm for a moment, but not for long:
+    /// some screens never are. Blinking carets and the like do not count.
+    pub fn settle(&self, keep_going: &dyn Fn() -> bool) {
+        const CALM: Duration = Duration::from_millis(80);
+        const LIMIT: Duration = Duration::from_millis(1500);
+        const TINY: i64 = 900;
+        let area = self
+            .desktop
+            .foreground()
+            .map(|w| w.bounds)
+            .unwrap_or_default();
+        let start = Instant::now();
+        let mut calm_since = start;
+        while keep_going() && start.elapsed() < LIMIT {
+            let left = CALM.saturating_sub(calm_since.elapsed());
+            if left.is_zero() {
+                return;
+            }
+            match self.wait_changes(area, left) {
+                Ok(changes) if changes.iter().any(|r| r.area() > TINY) => {
+                    calm_since = Instant::now();
+                }
+                Ok(_) => {}
+                Err(_) => return, // the caller's next look reports it
+            }
+        }
     }
 
     pub fn state(&self, id: Option<u64>) -> Option<State> {

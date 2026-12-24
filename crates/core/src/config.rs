@@ -43,6 +43,8 @@ pub struct Config {
     pub daemon: DaemonConfig,
     pub screen: ScreenConfig,
     pub privacy: PrivacyConfig,
+    pub safety: SafetyConfig,
+    pub panel: PanelConfig,
     pub log: LogConfig,
 }
 
@@ -92,6 +94,45 @@ pub enum CaptureApi {
     Auto,
     Dxgi,
     Wgc,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct SafetyConfig {
+    /// Mouse movement in pixels that does not yet count as taking over.
+    pub mouse_deadband: u32,
+    /// Also ask before clicking things that cannot be identified.
+    pub ask_when_unsure: bool,
+    /// Control ends after this long without a step.
+    pub control_idle_secs: u64,
+    /// An unanswered question counts as "no" after this long.
+    pub confirm_timeout_secs: u64,
+}
+
+impl Default for SafetyConfig {
+    fn default() -> Self {
+        Self {
+            mouse_deadband: 12,
+            ask_when_unsure: true,
+            control_idle_secs: 30,
+            confirm_timeout_secs: 60,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PanelConfig {
+    /// Shows or hides the panel.
+    pub shortcut: String,
+}
+
+impl Default for PanelConfig {
+    fn default() -> Self {
+        Self {
+            shortcut: "ctrl+alt+d".into(),
+        }
+    }
 }
 
 /// Windows that are never shown to the AI and never operated.
@@ -183,6 +224,38 @@ pub struct LogConfig {
 }
 
 impl Config {
+    /// Written when the user first opens the settings.
+    pub const TEMPLATE: &str = "\
+# Settings. Remove the # in front of a line to change it, then run
+# `deskpilot stop --daemon`; the next use starts with the new settings.
+
+[safety]
+# mouse_deadband = 12        # pixels the mouse may move without taking over
+# ask_when_unsure = true     # also ask before clicking unidentifiable things
+# control_idle_secs = 30     # control ends after this long without a step
+# confirm_timeout_secs = 60  # an unanswered question counts as no
+
+[privacy]
+# These replace the built-in lists.
+# blocked_apps = [\"keepassxc\", \"1password\"]        # program names without .exe
+# blocked_titles = [\"online banking\", \"my bank\"]   # text in window titles
+
+[screen]
+# capture = \"auto\"        # auto, dxgi or wgc
+# image_long_edge = 1280
+# image_quality = 75
+# max_elements = 250
+
+[panel]
+# shortcut = \"ctrl+alt+d\"
+
+[daemon]
+# idle_exit_secs = 600      # exit after this long without connections; 0 = never
+
+[log]
+# level = \"info\"          # error, warn, info, debug
+";
+
     /// Loads the settings; a missing file means defaults.
     pub fn load(path: &Path) -> Result<Self> {
         let text = match std::fs::read_to_string(path) {
@@ -220,6 +293,19 @@ mod tests {
         assert!(p.blocks("KeePassXC", "x"));
         assert!(p.blocks("chrome", "City Bank - Internet Banking"));
         assert!(!p.blocks("notepad", "shopping list"));
+    }
+
+    #[test]
+    fn template_is_valid_and_changes_nothing() {
+        let c: Config = toml::from_str(Config::TEMPLATE).unwrap();
+        assert_eq!(c, Config::default());
+        let enabled = Config::TEMPLATE
+            .replace("\n# These", "\n# - These")
+            .replace("\n# ", "\n");
+        let enabled = enabled.replace("\n- These", "\n# These");
+        let enabled = enabled.split("[safety]").nth(1).unwrap();
+        let c: Config = toml::from_str(&format!("[safety]{enabled}")).unwrap();
+        assert_eq!(c.privacy.blocked_apps, ["keepassxc", "1password"]);
     }
 
     #[test]

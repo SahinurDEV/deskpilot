@@ -10,10 +10,13 @@ use windows::Win32::Security::Authorization::{
     SE_KERNEL_OBJECT,
 };
 use windows::Win32::Security::{
-    GetTokenInformation, OBJECT_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION,
-    PSECURITY_DESCRIPTOR, PSID, TOKEN_QUERY, TOKEN_USER, TokenUser,
+    GetSidSubAuthority, GetSidSubAuthorityCount, GetTokenInformation, OBJECT_SECURITY_INFORMATION,
+    OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, TOKEN_MANDATORY_LABEL, TOKEN_QUERY,
+    TOKEN_USER, TokenIntegrityLevel, TokenUser,
 };
-use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+use windows::Win32::System::Threading::{
+    GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
+};
 use windows::core::{HSTRING, PWSTR};
 
 /// Memory that Windows allocated with `LocalAlloc`.
@@ -78,6 +81,49 @@ pub fn current_user_sid() -> Result<String> {
     // for it. Its SID points into the buffer, which is still alive.
     let sid = unsafe { (*buffer.as_ptr().cast::<TOKEN_USER>()).User.Sid };
     sid_to_string(sid)
+}
+
+/// Integrity level of a process; higher ones ignore input from lower ones.
+fn integrity(process: HANDLE) -> Option<u32> {
+    let mut token = HANDLE::default();
+    // SAFETY: the caller's handle is open; `token` is a live out value.
+    unsafe { OpenProcessToken(process, TOKEN_QUERY, &mut token) }.ok()?;
+    let token = OwnedHandle(token);
+    let mut buffer = [0u64; 16];
+    let mut len = 0;
+    // SAFETY: the pointer and size describe `buffer`. On success it holds an
+    // aligned TOKEN_MANDATORY_LABEL whose SID points into the buffer.
+    unsafe {
+        GetTokenInformation(
+            token.0,
+            TokenIntegrityLevel,
+            Some(buffer.as_mut_ptr().cast()),
+            size_of_val(&buffer) as u32,
+            &mut len,
+        )
+        .ok()?;
+        let sid = (*buffer.as_ptr().cast::<TOKEN_MANDATORY_LABEL>()).Label.Sid;
+        let last = u32::from(*GetSidSubAuthorityCount(sid)).checked_sub(1)?;
+        Some(*GetSidSubAuthority(sid, last))
+    }
+}
+
+/// Windows would silently drop our input to this process.
+pub fn is_more_trusted(pid: u32) -> bool {
+    // SAFETY: a plain query; the handle is owned at once.
+    let Ok(process) = (unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) })
+    else {
+        return false; // gone, or a system process without windows
+    };
+    let process = OwnedHandle(process);
+    // SAFETY: the pseudo handle is always valid.
+    let own = integrity(unsafe { GetCurrentProcess() });
+    match (integrity(process.0), own) {
+        (Some(theirs), Some(own)) => theirs > own,
+        // Its token is off limits to us, which is itself the sign.
+        (None, _) => true,
+        (_, None) => false,
+    }
 }
 
 pub struct SecurityDescriptor(LocalMemory);
