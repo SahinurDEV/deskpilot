@@ -281,7 +281,7 @@ dependencies = [
 
 [[package]]
 name = "dp-cli"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -303,7 +303,7 @@ dependencies = [
 
 [[package]]
 name = "dp-core"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "schemars",
  "serde",
@@ -315,7 +315,7 @@ dependencies = [
 
 [[package]]
 name = "dp-daemon"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "dp-core",
  "dp-engine",
@@ -327,7 +327,7 @@ dependencies = [
 
 [[package]]
 name = "dp-engine"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "base64",
  "dp-core",
@@ -341,7 +341,7 @@ dependencies = [
 
 [[package]]
 name = "dp-mcp"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "base64",
  "bytes",
@@ -363,7 +363,7 @@ dependencies = [
 
 [[package]]
 name = "dp-platform-windows"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "dp-core",
  "tokio",

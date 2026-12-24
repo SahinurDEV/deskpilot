@@ -8,9 +8,7 @@ use dp_core::{Error, Result};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError, mpsc};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
-use windows::Win32::Graphics::Gdi::{
-    COLOR_WINDOW, CreateRectRgn, DeleteObject, GDI_REGION_TYPE, GetWindowRgn, HBRUSH,
-};
+use windows::Win32::Graphics::Gdi::{COLOR_WINDOW, HBRUSH};
 use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, w};
@@ -172,14 +170,8 @@ pub fn tool_windows(pid: u32) -> Vec<(WindowId, Rect)> {
 }
 
 fn has_shape(window: HWND) -> bool {
-    // SAFETY: the region is created and deleted here; the call only copies
-    // the window's shape into it.
-    unsafe {
-        let region = CreateRectRgn(0, 0, 0, 0);
-        let kind = GetWindowRgn(window, region);
-        let _ = DeleteObject(region.into());
-        kind != GDI_REGION_TYPE(0)
-    }
+    // SAFETY: only reads a property of a window; tolerates stale handles.
+    !unsafe { GetPropW(window, crate::ui::PILL_MARK) }.is_invalid()
 }
 
 /// Posts a message to a window, as any program can.

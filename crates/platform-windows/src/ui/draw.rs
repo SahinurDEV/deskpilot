@@ -96,23 +96,93 @@ impl Canvas {
         }
     }
 
+    /// A filled box with round corners and smooth edges. `radius` is the
+    /// width of the corner circle, so the height of the box makes a pill.
+    ///
+    /// GDI's own round boxes have stepped edges. Here each pixel is mixed
+    /// with what is already there, by how much of it the shape covers.
     pub fn round(&self, area: &Rect, color: COLORREF, radius: i32) {
-        // SAFETY: see above.
-        let _pen = Selected::new(self.dc, unsafe { CreatePen(PS_SOLID, 1, color) }.into());
-        // SAFETY: see above.
-        let _brush = Selected::new(self.dc, unsafe { CreateSolidBrush(color) }.into());
-        // SAFETY: see above.
-        let _ = unsafe {
-            RoundRect(
-                self.dc,
-                area.left,
-                area.top,
-                area.right,
-                area.bottom,
-                radius,
-                radius,
-            )
+        let (w, h) = (area.width(), area.height());
+        if w <= 0 || h <= 0 {
+            return;
+        }
+        let info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: w,
+                biHeight: -h, // top-down
+                biPlanes: 1,
+                biBitCount: 32,
+                ..Default::default()
+            },
+            ..Default::default()
         };
+        let mut bits = std::ptr::null_mut();
+        // SAFETY: see above; `info` and `bits` live through the call.
+        let created =
+            unsafe { CreateDIBSection(Some(self.dc), &info, DIB_RGB_COLORS, &mut bits, None, 0) };
+        let Ok(bitmap) = created else {
+            return;
+        };
+        // SAFETY: see above; the memory context is deleted below.
+        let memory = unsafe { CreateCompatibleDC(Some(self.dc)) };
+        {
+            let _bitmap = Selected::new(memory, bitmap.into());
+            // SAFETY: both contexts are valid and the areas lie inside them.
+            let _ = unsafe {
+                BitBlt(
+                    memory,
+                    0,
+                    0,
+                    w,
+                    h,
+                    Some(self.dc),
+                    area.left,
+                    area.top,
+                    SRCCOPY,
+                )
+            };
+            // SAFETY: the section holds exactly `w * h` pixels of 32 bits,
+            // and nothing else touches them between the two copies.
+            let pixels =
+                unsafe { std::slice::from_raw_parts_mut(bits.cast::<u32>(), (w * h) as usize) };
+            let r = f64::from(radius.min(w).min(h)) / 2.0;
+            let (red, green, blue) = (color.0 & 255, color.0 >> 8 & 255, color.0 >> 16 & 255);
+            for (i, pixel) in pixels.iter_mut().enumerate() {
+                let x = f64::from(i as i32 % w) + 0.5;
+                let y = f64::from(i as i32 / w) + 0.5;
+                // Distance into the nearest corner circle, if in a corner.
+                let dx = (r - x).max(x - (f64::from(w) - r)).max(0.0);
+                let dy = (r - y).max(y - (f64::from(h) - r)).max(0.0);
+                let cover = (0.5 - (dx.hypot(dy) - r)).clamp(0.0, 1.0);
+                if cover <= 0.0 {
+                    continue;
+                }
+                let mix = |under: u32, over: u32| {
+                    (f64::from(under) + (f64::from(over) - f64::from(under)) * cover).round() as u32
+                };
+                // Stored as blue, green, red; the top byte is kept.
+                let (b, g, rd) = (*pixel & 255, *pixel >> 8 & 255, *pixel >> 16 & 255);
+                *pixel =
+                    *pixel & 0xFF00_0000 | mix(rd, red) << 16 | mix(g, green) << 8 | mix(b, blue);
+            }
+            // SAFETY: as for the first copy.
+            let _ = unsafe {
+                BitBlt(
+                    self.dc,
+                    area.left,
+                    area.top,
+                    w,
+                    h,
+                    Some(memory),
+                    0,
+                    0,
+                    SRCCOPY,
+                )
+            };
+        }
+        // SAFETY: the bitmap was deselected and deleted just above.
+        let _ = unsafe { DeleteDC(memory) };
     }
 
     /// An outline of a box or, if `ellipse`, the ellipse inside it.

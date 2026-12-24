@@ -56,11 +56,17 @@ const ID_QUIT: u32 = 10;
 const ID_VOICE: u32 = 11;
 const ID_OPEN: u32 = 12;
 /// The small sign at the top of the screen while the panel is closed.
-const PILL_SIZE: (i32, i32) = (118, 28);
+const PILL_SIZE: (i32, i32) = (104, 24);
+/// The panel and the pill hang from the top edge of the screen like the
+/// notch of a phone: this much of the window lies above the edge, which
+/// hides its upper corners.
+const TUCK: i32 = 10;
+/// A window property the panel window carries while it is only the pill.
+pub const PILL_MARK: windows::core::PCWSTR = windows::core::w!("DeskPilotPill");
 
 /// Never drawn by the overlay itself; Windows makes it transparent.
 const CLEAR: COLORREF = rgb(1, 2, 3);
-const PANEL_SIZE: (i32, i32) = (560, 142);
+const PANEL_SIZE: (i32, i32) = (344, 90);
 const QUESTION_WIDTH: i32 = 500;
 
 struct Model {
@@ -682,9 +688,10 @@ fn refresh() {
 
     // Open, the panel; closed, a small pill that says the program is there.
     let size = if panel_open { PANEL_SIZE } else { PILL_SIZE };
-    let (w, h) = (size.0 * scale / 100, size.1 * scale / 100);
+    let tuck = TUCK * scale / 100;
+    let (w, h) = (size.0 * scale / 100, size.1 * scale / 100 + tuck);
     let left = monitor.left + (monitor.width() - w) / 2;
-    let top = monitor.top + 8 * scale / 100;
+    let top = monitor.top - tuck;
     let want = Rect::new(left, top, left + w, top + h);
     let mut now = RECT::default();
     // SAFETY: `now` lives through the call; the window belongs to this thread.
@@ -695,13 +702,20 @@ fn refresh() {
         physical::set_buttons(windows.panel, &[]);
         place(windows.panel, Rect::default(), false);
     } else if !is_visible(windows.panel) || !same_size {
-        // SAFETY: the window takes ownership of the region. Without a region
-        // the panel has the round corners Windows gives it.
-        unsafe {
-            let shape = (!panel_open).then(|| CreateRoundRectRgn(0, 0, w + 1, h + 1, h, h));
-            SetWindowRgn(hwnd(windows.panel), shape, true);
-        }
         place(windows.panel, want, true);
+    }
+    // Tests tell the always-present pill from windows that mean something.
+    // SAFETY: the window is ours; the name is static.
+    unsafe {
+        if panel_open {
+            let _ = RemovePropW(hwnd(windows.panel), PILL_MARK);
+        } else {
+            let _ = SetPropW(
+                hwnd(windows.panel),
+                PILL_MARK,
+                Some(windows::Win32::Foundation::HANDLE(std::ptr::dangling_mut())),
+            );
+        }
     }
     if panel_open {
         register_panel_buttons(windows.panel);
@@ -762,7 +776,7 @@ fn panel_buttons(light: Light, scale: i32) -> Vec<PanelButton> {
     let mut row = vec![(ID_SEND, "Send", TEAL)];
     match light {
         Light::Paused => row.push((ID_RESUME, "Resume", TEAL)),
-        Light::Stopped => row.push((ID_START, "Allow again", TEAL)),
+        Light::Stopped => row.push((ID_START, "Allow", TEAL)),
         Light::Active | Light::Idle => row.push((ID_PAUSE, "Pause", quiet())),
     }
     row.push((ID_STOP, "Stop", RED));
@@ -772,12 +786,12 @@ fn panel_buttons(light: Light, scale: i32) -> Vec<PanelButton> {
     row.into_iter()
         .enumerate()
         .map(|(i, (id, label, color))| {
-            let left = s(16 + i as i32 * 107);
+            let left = s(12 + i as i32 * 65);
             PanelButton {
                 id,
                 label,
                 color,
-                area: Rect::new(left, s(98), left + s(100), s(130)),
+                area: Rect::new(left, s(TUCK + 58), left + s(60), s(TUCK + 80)),
             }
         })
         .collect()
@@ -821,13 +835,13 @@ const fn style(size: i32, color: COLORREF) -> TextStyle {
     }
 }
 
-fn draw_button(canvas: &Canvas, area: &Rect, label: &str, color: COLORREF, scale: i32) {
+fn draw_button(canvas: &Canvas, area: &Rect, label: &str, color: COLORREF, size: i32) {
     // A pill, as on a phone.
     canvas.round(area, color, area.bottom - area.top);
     let text = TextStyle {
         bold: true,
         center: true,
-        ..style(14 * scale / 100, TEXT)
+        ..style(size, TEXT)
     };
     canvas.text(label, area, text, false);
 }
@@ -851,14 +865,14 @@ fn paint_pill(canvas: &Canvas, area: &Rect, light: Light, listening: bool, scale
         Light::Stopped => "Stopped",
     };
     canvas.fill(area, ground());
-    let middle = area.bottom / 2;
-    let dot = Rect::new(s(14), middle - s(5), s(24), middle + s(5));
-    canvas.round(&dot, color, s(10));
+    let middle = (s(TUCK) + area.bottom) / 2 - s(1);
+    let dot = Rect::new(s(13), middle - s(4), s(21), middle + s(4));
+    canvas.round(&dot, color, s(8));
     let text = TextStyle {
         bold: true,
-        ..style(s(13), TEXT)
+        ..style(s(12), TEXT)
     };
-    let line = Rect::new(s(32), 0, area.right - s(10), area.bottom);
+    let line = Rect::new(s(28), middle - s(10), area.right - s(8), middle + s(10));
     canvas.text(word, &line, text, false);
 }
 
@@ -876,27 +890,37 @@ fn paint_panel(window: HWND, canvas: &Canvas, area: &Rect) {
     let s = |v: i32| v * scale / 100;
     let (status, color) = describe(light);
     canvas.fill(area, ground());
-    canvas.round(&Rect::new(s(16), s(17), s(26), s(27)), color, s(10));
-    let title = TextStyle {
-        bold: true,
-        ..style(s(15), TEXT)
-    };
-    let right = area.right - s(16);
-    canvas.text(status, &Rect::new(s(34), s(10), right, s(34)), title, false);
+    let top = s(TUCK);
+    canvas.round(
+        &Rect::new(s(14), top + s(9), s(22), top + s(17)),
+        color,
+        s(8),
+    );
+    let right = area.right - s(12);
     let step = if listening {
         "Listening. Speak; it is sent when you pause."
     } else if remote && light == Light::Idle {
         "Remote access is on: an AI app can reach this PC over the internet."
     } else if step.is_empty() {
-        "Type an instruction, or press Speak (Ctrl+Alt+V)."
+        ""
     } else {
         &step
     };
-    let line = Rect::new(s(16), s(34), right, s(56));
-    canvas.text(step, &line, style(s(13), MUTED), false);
-    canvas.round(&Rect::new(s(16), s(60), right, s(92)), pane(), s(32));
+    // One line: what the AI does, or else the state.
+    let (words, look) = if step.is_empty() {
+        (status, style(s(12), TEXT))
+    } else {
+        (step, style(s(12), MUTED))
+    };
+    let line = Rect::new(s(28), top + s(3), right, top + s(23));
+    canvas.text(words, &line, look, false);
+    canvas.round(
+        &Rect::new(s(12), top + s(27), right, top + s(52)),
+        pane(),
+        s(25),
+    );
     for b in panel_buttons(light, scale) {
-        draw_button(canvas, &b.area, b.label, b.color, scale);
+        draw_button(canvas, &b.area, b.label, b.color, s(12));
     }
 }
 
@@ -957,14 +981,14 @@ fn paint_question(window: HWND, canvas: &Canvas, area: &Rect) {
     let line = Rect::new(s(38), s(14), area.right - s(20), s(40));
     canvas.text(&heading, &line, title, false);
     canvas.text(&text, &layout.text, question_style(scale), false);
-    draw_button(canvas, &layout.deny, "Deny", quiet(), scale);
+    draw_button(canvas, &layout.deny, "Deny", quiet(), s(14));
     // A step is allowed once. Pairing lasts, and must not look as if it did not.
     let allow = if text.starts_with(dp_core::platform::LASTING_QUESTION) {
         "Allow"
     } else {
         "Allow once"
     };
-    draw_button(canvas, &layout.allow, allow, TEAL, scale);
+    draw_button(canvas, &layout.allow, allow, TEAL, s(14));
 }
 
 // ---- overlay ----
@@ -1146,14 +1170,14 @@ unsafe extern "system" fn procedure(
         WM_ERASEBKGND => LRESULT(1), // painting covers everything
         WM_SIZE if window.0 as isize == windows.panel => {
             let s = |v: i32| v * scale_of(window) / 100;
-            let field = Rect::new(s(32), s(66), s(PANEL_SIZE.0 - 32), s(86));
+            let field = Rect::new(s(24), s(TUCK + 31), s(PANEL_SIZE.0 - 24), s(TUCK + 48));
             // SAFETY: the edit control is a child on this thread, and it
             // takes ownership of the font for the rest of the process.
             unsafe {
                 static FONT: std::sync::OnceLock<isize> = std::sync::OnceLock::new();
                 let font = *FONT.get_or_init(|| {
                     CreateFontW(
-                        -s(14),
+                        -s(12),
                         0,
                         0,
                         0,
