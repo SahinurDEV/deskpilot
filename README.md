@@ -51,7 +51,7 @@ client's own voice input: "open Notepad and write a shopping list".
 ## While the AI works
 
 - A teal border surrounds the screen and the AI works with **a pointer of
-  its own**: a teal arrow with an amber light. Your mouse stays yours, and you
+  its own**: a plump dark arrow with a white rim. Your mouse stays yours, and you
   can keep working in another window.
 - Plain clicks on buttons, links, menus and the like go through Windows'
   accessibility interface. They need no real mouse and reach a window even
@@ -137,8 +137,9 @@ steps ran and what you approved, never typed text or screenshots.
   and less exact.
 - After `deskpilot stop --daemon` a connected client must reconnect (restart
   it or its MCP server).
-- Voice: DeskPilot has no speech recognition of its own. Speak to your AI
-  client, or dictate into the panel with Windows' `Win+H`.
+- Voice: `Ctrl+Alt+V` or the panel's Speak button starts Windows' voice
+  typing and sends what you said to the AI when you pause. DeskPilot has no
+  speech recognition of its own; quality and languages are those of Windows.
 
 ## Speed on the development PC
 

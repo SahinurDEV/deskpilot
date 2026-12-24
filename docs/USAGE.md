@@ -24,18 +24,32 @@ Tips that make it faster and more reliable:
 - Say which app or window you mean.
 - Ask for the whole job at once. The AI can send many steps in one go.
 - For "show me", say that it should not click. It then circles the place.
-- Dictation works wherever your client offers it; in DeskPilot's panel use
-  Windows' `Win+H`.
+- You can speak instead: see "Speaking instead of typing" below.
 
 ## What you see
 
 - **A teal border** around the screen: an AI session is connected.
-- **The AI's own pointer**: a teal arrow with an amber light. It glides to
+- **The AI's own pointer**: a plump dark arrow with a white rim. It glides to
   where the AI works. Your own mouse pointer stays yours.
-- **The panel** (`Ctrl+Alt+D` shows or hides it): what the AI is doing, with
+- **The panel** (`Ctrl+Alt+D` shows or hides it), a pane of frosted glass: what the AI is doing, with
   Pause, Resume and Stop. Text you type there reaches the AI as your next
   instruction.
 - **The tray icon**: Start, Pause, Stop, Settings, Quit.
+
+## Speaking instead of typing
+
+Press **Ctrl+Alt+V**, or **Speak** in the panel. The panel opens, Windows'
+voice typing starts, and what you say appears in the panel's field. When you
+pause for about two seconds it is sent to the AI as your instruction. Press
+Speak again to cancel; after 30 seconds of silence it stops by itself.
+
+- The AI client must be in a DeskPilot session and waiting for your next
+  instruction (ask it once: "use deskpilot and wait for my instructions").
+- The recognition is Windows' voice typing (the same as `Win+H`), in the
+  language Windows is set to. DeskPilot has no speech recognition of its own
+  and sends your voice nowhere itself. The first time, Windows may ask you to
+  allow the microphone.
+- Only a key or click that you really made starts listening; software cannot.
 
 ## Working at the same time as the AI
 

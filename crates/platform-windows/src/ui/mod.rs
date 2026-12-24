@@ -35,6 +35,12 @@ const WM_REFRESH: u32 = WM_APP + 2;
 const WM_TRAY: u32 = WM_APP + 3;
 const WM_POINTER: u32 = WM_APP + 4;
 const HOTKEY_PANEL: i32 = 1;
+const HOTKEY_VOICE: i32 = 2;
+const TIMER_VOICE: usize = 2;
+/// Spoken text is sent once nothing new has arrived for this long.
+const VOICE_QUIET: Duration = Duration::from_millis(1800);
+/// Listening ends by itself if nothing is said.
+const VOICE_GIVE_UP: Duration = Duration::from_secs(30);
 const TIMER_EXPIRE: usize = 1;
 
 const ID_SEND: u32 = 1;
@@ -47,6 +53,7 @@ const ID_ALLOW: u32 = 7;
 const ID_DENY: u32 = 8;
 const ID_SETTINGS: u32 = 9;
 const ID_QUIT: u32 = 10;
+const ID_VOICE: u32 = 11;
 
 /// Never drawn by the overlay itself; Windows makes it transparent.
 const CLEAR: COLORREF = rgb(1, 2, 3);
@@ -67,6 +74,16 @@ struct Model {
     actions: Option<Sender<UserAction>>,
     /// Off only when tests look at the windows.
     hide_from_capture: bool,
+    /// Set while the user dictates an instruction.
+    voice: Option<Voice>,
+}
+
+struct Voice {
+    started: Instant,
+    /// Windows' voice typing has been opened.
+    dictating: bool,
+    heard: String,
+    changed: Instant,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -96,6 +113,7 @@ static MODEL: Mutex<Model> = Mutex::new(Model {
     },
     actions: None,
     hide_from_capture: true,
+    voice: None,
 });
 static ANSWERED: Condvar = Condvar::new();
 /// The window to tell where the agent's pointer goes; 0 while the pointer
@@ -365,6 +383,15 @@ fn register_shortcut(shortcut: &Chord) {
             )
         };
     }
+    // SAFETY: as above. Without the shortcut the Speak button remains.
+    let _ = unsafe {
+        RegisterHotKey(
+            Some(hwnd(panel)),
+            HOTKEY_VOICE,
+            MOD_NOREPEAT | MOD_CONTROL | MOD_ALT,
+            u32::from(VK_V.0),
+        )
+    };
 }
 
 fn message_loop() {
@@ -408,11 +435,131 @@ fn pressed(id: u32) {
             model().panel_open = false;
             refresh();
         }
+        ID_VOICE => {
+            if model().voice.is_some() {
+                stop_voice();
+            } else {
+                start_voice();
+            }
+        }
         ID_ALLOW | ID_DENY => {
             model().answer = Some(id == ID_ALLOW);
             ANSWERED.notify_all();
         }
         _ => {}
+    }
+}
+
+fn edit_text() -> String {
+    let edit = hwnd(model().windows.edit);
+    let mut buffer = [0u16; 4096];
+    // SAFETY: the edit control lives on this thread; the buffer length is
+    // passed along.
+    let len = unsafe { GetWindowTextW(edit, &mut buffer) };
+    String::from_utf16_lossy(&buffer[..len.max(0) as usize])
+        .trim()
+        .to_owned()
+}
+
+/// Opens or closes Windows' own voice typing, which is Win+H. DeskPilot has
+/// no speech recognition of its own.
+fn toggle_dictation() {
+    let key = |vk: VIRTUAL_KEY, up: bool| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: vk,
+                dwFlags: if up {
+                    KEYEVENTF_KEYUP
+                } else {
+                    KEYBD_EVENT_FLAGS(0)
+                },
+                ..Default::default()
+            },
+        },
+    };
+    let keys = [
+        key(VK_LWIN, false),
+        key(VK_H, false),
+        key(VK_H, true),
+        key(VK_LWIN, true),
+    ];
+    // SAFETY: the slice and the size of one element are passed together.
+    unsafe { SendInput(&keys, size_of::<INPUT>() as i32) };
+}
+
+/// Shows the panel with the cursor in its field and starts listening. Called
+/// only for a key or click that the user really made.
+fn start_voice() {
+    let windows = {
+        let mut m = model();
+        m.panel_open = true;
+        m.voice = Some(Voice {
+            started: Instant::now(),
+            dictating: false,
+            heard: String::new(),
+            changed: Instant::now(),
+        });
+        m.windows
+    };
+    refresh();
+    // SAFETY: the windows belong to this thread. Windows allows the change
+    // because the user pressed our shortcut or clicked our panel.
+    unsafe {
+        let _ = SetForegroundWindow(hwnd(windows.panel));
+        let _ = SetFocus(Some(hwnd(windows.edit)));
+        SetTimer(Some(hwnd(windows.panel)), TIMER_VOICE, 250, None);
+    }
+}
+
+fn stop_voice() {
+    let (panel, dictating) = {
+        let mut m = model();
+        (m.windows.panel, m.voice.take().is_some_and(|v| v.dictating))
+    };
+    // SAFETY: the timer was set on this window by this thread.
+    let _ = unsafe { KillTimer(Some(hwnd(panel)), TIMER_VOICE) };
+    if dictating {
+        toggle_dictation();
+    }
+    refresh();
+}
+
+/// One look at what has been dictated so far.
+fn voice_tick() {
+    let held = [VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN]
+        .iter()
+        // SAFETY: no preconditions.
+        .any(|key| unsafe { GetAsyncKeyState(i32::from(key.0)) } < 0);
+    let text = edit_text();
+    let mut m = model();
+    let Some(voice) = m.voice.as_mut() else {
+        return;
+    };
+    if !voice.dictating {
+        // Wait until the shortcut's own keys are up, or they would join in.
+        if !held {
+            voice.dictating = true;
+            voice.started = Instant::now();
+            drop(m);
+            toggle_dictation();
+            refresh();
+        }
+        return;
+    }
+    if text != voice.heard {
+        voice.heard = text;
+        voice.changed = Instant::now();
+        return;
+    }
+    let said = !text.is_empty() && voice.changed.elapsed() >= VOICE_QUIET;
+    let silent = text.is_empty() && voice.started.elapsed() >= VOICE_GIVE_UP;
+    drop(m);
+    if said || silent {
+        stop_voice();
+    }
+    if said {
+        pressed(ID_SEND);
     }
 }
 
@@ -582,17 +729,18 @@ fn panel_buttons(light: Light, scale: i32) -> Vec<PanelButton> {
         Light::Active | Light::Idle => row.push((ID_PAUSE, "Pause", quiet())),
     }
     row.push((ID_STOP, "Stop", RED));
+    row.push((ID_VOICE, "Speak", quiet()));
     row.push((ID_HIDE, "Hide", quiet()));
     let s = |v: i32| v * scale / 100;
     row.into_iter()
         .enumerate()
         .map(|(i, (id, label, color))| {
-            let left = s(16 + i as i32 * 134);
+            let left = s(16 + i as i32 * 107);
             PanelButton {
                 id,
                 label,
                 color,
-                area: Rect::new(left, s(98), left + s(126), s(130)),
+                area: Rect::new(left, s(98), left + s(100), s(130)),
             }
         })
         .collect()
@@ -663,8 +811,11 @@ fn paint_panel(window: HWND, canvas: &Canvas, area: &Rect) {
     };
     let right = area.right - s(16);
     canvas.text(status, &Rect::new(s(34), s(10), right, s(34)), title, false);
-    let step = if step.is_empty() {
-        "Type an instruction for the AI below."
+    let listening = model().voice.as_ref().is_some_and(|v| v.dictating);
+    let step = if listening {
+        "Listening. Speak; it is sent when you pause."
+    } else if step.is_empty() {
+        "Type an instruction, or press Speak (Ctrl+Alt+V)."
     } else {
         &step
     };
@@ -990,6 +1141,17 @@ unsafe extern "system" fn procedure(
             // SAFETY: the timer was set on this window by this thread.
             let _ = unsafe { KillTimer(Some(window), TIMER_EXPIRE) };
             refresh();
+            LRESULT(0)
+        }
+        WM_TIMER if wparam.0 == TIMER_VOICE => {
+            voice_tick();
+            LRESULT(0)
+        }
+        WM_HOTKEY if wparam.0 as i32 == HOTKEY_VOICE => {
+            // Only a key the user really pressed may start listening.
+            if physical::recent_key(u32::from(VK_V.0)) {
+                pressed(ID_VOICE);
+            }
             LRESULT(0)
         }
         WM_HOTKEY => {
