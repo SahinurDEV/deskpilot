@@ -88,7 +88,7 @@ moved, the new place is used; if it is gone, nothing is clicked.
 
 ## Settings
 
-Tray menu, Settings; or edit `%LOCALAPPDATA%\DeskPilot\config.toml`. The
+Tray menu, Settings; or edit `%APPDATA%\DeskPilot\config.toml`. The
 file lists every setting with its default, among them:
 
 ```toml
