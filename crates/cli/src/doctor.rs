@@ -139,7 +139,7 @@ async fn daemon(paths: &Paths, pipe_name: &str) -> Outcome {
     );
     let ask = async {
         // As an agent, so that a version mismatch shows up here.
-        let mut client = Client::connect_or_start(pipe_name, Role::Agent).await?;
+        let client = Client::connect_or_start(pipe_name, Role::Agent).await?;
         client.call(Request::Status).await
     };
     match ask.await {

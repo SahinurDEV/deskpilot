@@ -80,7 +80,7 @@ async fn eventually(what: &str, mut check: impl AsyncFnMut() -> bool) {
     }
 }
 
-async fn status(client: &mut Client) -> Status {
+async fn status(client: &Client) -> Status {
     match client.call(Request::Status).await.unwrap() {
         Response::Status(status) => status,
         other => panic!("expected a status, got {other:?}"),
@@ -165,9 +165,8 @@ async fn mcp_handshake_starts_an_independent_daemon() {
 
     let tools = client.request("tools/list", json!({}));
     let tools = tools["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 1);
-    assert_eq!(tools[0]["name"], "session");
-    assert_eq!(tools[0]["annotations"]["destructiveHint"], false);
+    let session = tools.iter().find(|t| t["name"] == "session").unwrap();
+    assert_eq!(session["annotations"]["destructiveHint"], false);
 
     let result = client.session("status");
     println!("first status after {:?}: {result}", started.elapsed());
@@ -189,12 +188,12 @@ async fn mcp_handshake_starts_an_independent_daemon() {
     let rest = rx.recv_timeout(Duration::from_secs(5));
     assert_eq!(rest.expect("stdout stayed open"), "");
     assert!(client.child.wait().unwrap().success());
-    let mut user = env.connect(Role::User).await;
+    let user = env.connect(Role::User).await;
     eventually("the session to end", async || {
-        status(&mut user).await.agent_sessions == 0
+        status(&user).await.agent_sessions == 0
     })
     .await;
-    assert_eq!(status(&mut user).await.pid, status_json.pid);
+    assert_eq!(status(&user).await.pid, status_json.pid);
 }
 
 #[tokio::test]
@@ -220,8 +219,8 @@ async fn agent_cannot_revive_a_daemon_the_user_shut_down() {
 async fn killed_client_frees_control_for_the_next() {
     let env = Env::new("busy");
     let mut daemon = env.start_daemon().await;
-    let mut a = env.connect(Role::Agent).await;
-    let mut b = env.connect(Role::Agent).await;
+    let a = env.connect(Role::Agent).await;
+    let b = env.connect(Role::Agent).await;
     a.call(Request::AcquireControl).await.unwrap();
     assert_eq!(
         refusal(b.call(Request::AcquireControl).await),
@@ -232,10 +231,7 @@ async fn killed_client_frees_control_for_the_next() {
         b.call(Request::AcquireControl).await.is_ok()
     })
     .await;
-    assert_eq!(
-        status(&mut b).await.session,
-        Some(SessionState::Controlling)
-    );
+    assert_eq!(status(&b).await.session, Some(SessionState::Controlling));
 
     let output = env.command(&["stop", "--daemon"]).output().unwrap();
     assert!(output.status.success());
@@ -246,7 +242,7 @@ async fn killed_client_frees_control_for_the_next() {
 async fn user_stop_is_final_and_agents_cannot_administer() {
     let env = Env::new("stop");
     let mut daemon = env.start_daemon().await;
-    let mut agent = env.connect(Role::Agent).await;
+    let agent = env.connect(Role::Agent).await;
     agent.call(Request::AcquireControl).await.unwrap();
     for request in [Request::StopAll, Request::Shutdown] {
         assert_eq!(refusal(agent.call(request).await), ErrorCode::Forbidden);
@@ -259,7 +255,7 @@ async fn user_stop_is_final_and_agents_cannot_administer() {
         refusal(agent.call(Request::AcquireControl).await),
         ErrorCode::StoppedByUser
     );
-    let mut fresh = env.connect(Role::Agent).await;
+    let fresh = env.connect(Role::Agent).await;
     fresh.call(Request::AcquireControl).await.unwrap();
 
     env.command(&["stop", "--daemon"]).output().unwrap();
@@ -295,8 +291,8 @@ async fn daemon_survives_bad_input_and_wrong_versions() {
         assert_eq!(reply.result.unwrap_err().code, expected);
     }
 
-    let mut user = env.connect(Role::User).await;
-    assert_eq!(status(&mut user).await.pid, daemon.id());
+    let user = env.connect(Role::User).await;
+    assert_eq!(status(&user).await.pid, daemon.id());
     env.command(&["stop", "--daemon"]).output().unwrap();
     assert!(daemon.wait().unwrap().success());
 }
@@ -306,11 +302,11 @@ async fn only_one_daemon_runs_and_it_exits_when_idle() {
     let env = Env::new("idle");
     std::fs::write(env.home.join("config.toml"), "[daemon]\nidle_exit_secs = 1").unwrap();
     let mut first = env.start_daemon().await;
-    let mut user = env.connect(Role::User).await;
+    let user = env.connect(Role::User).await;
     assert!(env.command(&["daemon"]).status().unwrap().success());
     // A connected client keeps it alive beyond the idle time.
     tokio::time::sleep(Duration::from_millis(1500)).await;
-    assert_eq!(status(&mut user).await.pid, first.id());
+    assert_eq!(status(&user).await.pid, first.id());
     drop(user);
     eventually("the idle exit", async || {
         first.try_wait().unwrap().is_some()

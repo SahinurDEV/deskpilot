@@ -3,12 +3,13 @@
 //! Each frame is a little-endian `u32` length followed by that many bytes of
 //! JSON. A connection starts with [`Request::Hello`].
 
+use crate::tools::{ObserveParams, ToolReply};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::io;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 /// Raised on every incompatible change.
-pub const PROTOCOL_VERSION: u32 = 1;
+pub const PROTOCOL_VERSION: u32 = 2;
 pub const MAX_FRAME: usize = 16 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -32,6 +33,8 @@ pub enum Request {
     AcquireControl,
     /// Agent: give control back.
     ReleaseControl,
+    /// Agent: read the screen.
+    Observe(ObserveParams),
     /// User: end every agent session.
     StopAll,
     /// User: end every agent session and exit the daemon.
@@ -51,6 +54,7 @@ pub enum Response {
     Status(Status),
     Done,
     Stopped { sessions: usize },
+    Tool(ToolReply),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -19,6 +19,8 @@ pub enum Error {
     Os { call: &'static str, message: String },
     #[error("{0} did not respond in time")]
     Timeout(&'static str),
+    #[error("screen capture is not possible right now: {0}")]
+    Capture(String),
 }
 
 impl Error {

@@ -80,12 +80,7 @@ pub struct Session {
 impl Session {
     pub fn acquire(&self) -> Result<(), Failure> {
         let mut inner = self.sessions.lock();
-        if inner.is_stopped(self.id) {
-            return Err(Failure::new(
-                ErrorCode::StoppedByUser,
-                "The user stopped this session. Do not retry; ask the user.",
-            ));
-        }
+        inner.check_not_stopped(self.id)?;
         match inner.holder {
             Some(holder) if holder != self.id => Err(Failure::new(
                 ErrorCode::Busy,
@@ -96,6 +91,11 @@ impl Session {
                 Ok(())
             }
         }
+    }
+
+    /// Fails once the user has stopped this session.
+    pub fn check_allowed(&self) -> Result<(), Failure> {
+        self.sessions.lock().check_not_stopped(self.id)
     }
 
     pub fn release(&self) {
@@ -113,6 +113,13 @@ impl Session {
         }
     }
 
+    /// Ends the session for good. Safe to call more than once.
+    pub fn end(&self) {
+        let mut inner = self.sessions.lock();
+        inner.live.remove(&self.id);
+        self.give_up(&mut inner, Released::Disconnected);
+    }
+
     fn give_up(&self, inner: &mut Inner, why: Released) {
         if inner.holder == Some(self.id) {
             inner.holder = None;
@@ -123,13 +130,21 @@ impl Session {
 
 impl Drop for Session {
     fn drop(&mut self) {
-        let mut inner = self.sessions.lock();
-        inner.live.remove(&self.id);
-        self.give_up(&mut inner, Released::Disconnected);
+        self.end();
     }
 }
 
 impl Inner {
+    fn check_not_stopped(&self, id: u64) -> Result<(), Failure> {
+        if self.is_stopped(id) {
+            return Err(Failure::new(
+                ErrorCode::StoppedByUser,
+                "The user stopped this session. Do not retry; ask the user.",
+            ));
+        }
+        Ok(())
+    }
+
     fn is_stopped(&self, id: u64) -> bool {
         self.live.get(&id).copied().unwrap_or(true)
     }

@@ -6,12 +6,20 @@ use dp_core::protocol::{
 };
 use dp_core::{Error, product};
 use dp_platform_windows::{pipe, process};
+use std::collections::HashMap;
 use std::io;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
+use tokio::io::{ReadHalf, WriteHalf};
 use tokio::net::windows::named_pipe::NamedPipeClient;
+use tokio::sync::oneshot;
 
 const START_TIMEOUT: Duration = Duration::from_secs(5);
-const CALL_TIMEOUT: Duration = Duration::from_secs(5);
+/// For requests the daemon answers by itself.
+const QUICK_TIMEOUT: Duration = Duration::from_secs(5);
+/// For tools, which wait for programs and for the user. They limit their own
+/// steps; this only catches a daemon that hangs.
+const TOOL_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 
 #[derive(Debug, thiserror::Error)]
 pub enum ClientError {
@@ -24,9 +32,45 @@ pub enum ClientError {
     Connection(#[from] io::Error),
 }
 
-pub struct Client {
-    pipe: NamedPipeClient,
+type Answer = Result<Response, Failure>;
+
+/// Calls waiting for their answer; `None` once the connection is gone.
+struct Waiting {
     last_id: u64,
+    calls: Option<HashMap<u64, oneshot::Sender<Answer>>>,
+}
+
+/// A connection. Clones share it, and calls may overlap.
+#[derive(Clone)]
+pub struct Client {
+    writer: Arc<tokio::sync::Mutex<WriteHalf<NamedPipeClient>>>,
+    waiting: Arc<Mutex<Waiting>>,
+    _reader: Arc<AbortOnDrop>,
+}
+
+/// Closes the pipe with the last clone: the reader task owns its other half.
+struct AbortOnDrop(tokio::task::JoinHandle<()>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+fn lock(waiting: &Mutex<Waiting>) -> MutexGuard<'_, Waiting> {
+    waiting.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+async fn deliver(mut reader: ReadHalf<NamedPipeClient>, waiting: Arc<Mutex<Waiting>>) {
+    while let Ok(Some(ResponseFrame { id, result })) = read_frame(&mut reader).await {
+        let call = lock(&waiting).calls.as_mut().and_then(|c| c.remove(&id));
+        if let Some(call) = call {
+            // The caller may have given up.
+            let _ = call.send(result);
+        }
+    }
+    // Dropping the senders wakes every caller with an error.
+    lock(&waiting).calls = None;
 }
 
 impl Client {
@@ -35,12 +79,19 @@ impl Client {
         let Some(pipe) = pipe::connect(pipe_name).await? else {
             return Ok(None);
         };
-        let mut client = Self { pipe, last_id: 0 };
-        let hello = Request::Hello {
-            protocol: PROTOCOL_VERSION,
-            role,
+        let (reader, writer) = tokio::io::split(pipe);
+        let waiting = Arc::new(Mutex::new(Waiting {
+            last_id: 0,
+            calls: Some(HashMap::new()),
+        }));
+        let task = tokio::spawn(deliver(reader, Arc::clone(&waiting)));
+        let client = Self {
+            writer: Arc::new(tokio::sync::Mutex::new(writer)),
+            waiting,
+            _reader: Arc::new(AbortOnDrop(task)),
         };
-        client.call(hello).await?;
+        let protocol = PROTOCOL_VERSION;
+        client.call(Request::Hello { protocol, role }).await?;
         Ok(Some(client))
     }
 
@@ -63,22 +114,30 @@ impl Client {
         Err(Error::Timeout("the daemon (see its log file)").into())
     }
 
-    /// Sends one request and waits for its answer. After a `Connection` error
-    /// or if the future is dropped midway, discard the client.
-    pub async fn call(&mut self, request: Request) -> Result<Response, ClientError> {
-        self.last_id += 1;
-        let id = self.last_id;
-        let exchange = async {
-            write_frame(&mut self.pipe, &RequestFrame { id, request }).await?;
-            read_frame::<_, ResponseFrame>(&mut self.pipe).await
+    /// Sends one request and waits for its answer.
+    pub async fn call(&self, request: Request) -> Result<Response, ClientError> {
+        let limit = match request {
+            Request::Observe(_) => TOOL_TIMEOUT,
+            _ => QUICK_TIMEOUT,
         };
-        let reply = tokio::time::timeout(CALL_TIMEOUT, exchange)
-            .await
-            .map_err(io::Error::from)??;
-        match reply {
-            Some(reply) if reply.id == id => Ok(reply.result?),
-            Some(_) => Err(io::Error::other("the reply does not match the request").into()),
-            None => Err(io::Error::from(io::ErrorKind::UnexpectedEof).into()),
+        let closed = || io::Error::from(io::ErrorKind::UnexpectedEof);
+        let (tx, rx) = oneshot::channel();
+        let id = {
+            let mut waiting = lock(&self.waiting);
+            waiting.last_id += 1;
+            let id = waiting.last_id;
+            waiting.calls.as_mut().ok_or_else(closed)?.insert(id, tx);
+            id
+        };
+        let exchange = async {
+            let frame = RequestFrame { id, request };
+            write_frame(&mut *self.writer.lock().await, &frame).await?;
+            rx.await.map_err(|_| closed())
+        };
+        let answer = tokio::time::timeout(limit, exchange).await;
+        if let Some(calls) = &mut lock(&self.waiting).calls {
+            calls.remove(&id);
         }
+        Ok(answer.map_err(io::Error::from)???)
     }
 }

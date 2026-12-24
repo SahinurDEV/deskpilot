@@ -7,5 +7,6 @@ pub mod geometry;
 pub mod platform;
 pub mod product;
 pub mod protocol;
+pub mod tools;
 
 pub use error::{Error, Result};

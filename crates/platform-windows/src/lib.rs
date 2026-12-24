@@ -1,11 +1,14 @@
 //! Windows implementations. The only crate that contains `unsafe` code.
 #![cfg(windows)]
 
+pub mod capture;
+pub mod desktop;
 pub mod dpi;
 pub mod pipe;
 pub mod probe;
 pub mod process;
 mod security;
+pub mod uia;
 
 use dp_core::Error;
 

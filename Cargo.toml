@@ -16,7 +16,10 @@ dp-daemon = { path = "crates/daemon" }
 dp-mcp = { path = "crates/mcp" }
 
 anyhow = "1"
+base64 = "0.23"
 clap = { version = "4.6", features = ["derive"] }
+fast_image_resize = "6.2"
+jpeg-encoder = { version = "0.7", features = ["simd"] }
 rmcp = { version = "3.17", default-features = false, features = ["base64", "macros", "server", "transport-io"] }
 schemars = "1.2"
 serde = { version = "1", features = ["derive"] }

@@ -1,75 +1,72 @@
-//! What an operating system must provide. Implementations arrive with the phase
-//! that needs them; nothing here pretends to work before then.
+//! What an operating system must provide.
 
 use crate::Result;
 use crate::geometry::{Monitor, Point, Rect};
 use std::time::Duration;
 
-/// A captured frame, 8-bit BGRA.
-#[derive(Debug, Clone)]
+/// A captured image, 8-bit BGRA without row padding.
+#[derive(Debug, Clone, Default)]
 pub struct Frame {
     /// Area of the virtual desktop the frame covers.
     pub bounds: Rect,
-    /// Bytes per row, which may include padding.
-    pub stride: usize,
     pub pixels: Vec<u8>,
-    /// Areas changed since the previous frame.
-    pub dirty: Vec<Rect>,
 }
 
-pub trait ScreenCapture: Send {
+pub trait Eyes: Send {
     fn monitors(&self) -> Result<Vec<Monitor>>;
-    /// Newest frame, or `None` if nothing changed since the last call.
-    fn latest_frame(&mut self) -> Result<Option<Frame>>;
+    /// Areas that changed on the monitor around `area` since the last call.
+    /// Waits up to `timeout` for a change; empty means there was none.
+    fn changes(&mut self, area: Rect, timeout: Duration) -> Result<Vec<Rect>>;
+    /// Copies the newest picture of `area`, clipped to one monitor.
+    fn image(&mut self, area: Rect, into: &mut Frame) -> Result<()>;
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MouseButton {
-    Left,
-    Right,
-    Middle,
+pub type WindowId = isize;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Window {
+    pub id: WindowId,
+    pub title: String,
+    /// Lower-case executable name without extension, for example `notepad`.
+    pub app: String,
+    pub pid: u32,
+    /// Visible frame, without the invisible resize border.
+    pub bounds: Rect,
+    /// Completely hides what is behind it.
+    pub opaque: bool,
 }
 
-pub trait InputDriver: Send + Sync {
-    fn move_to(&self, to: Point) -> Result<()>;
-    fn button(&self, button: MouseButton, down: bool) -> Result<()>;
-    /// Vertical and horizontal wheel movement in notches.
-    fn scroll(&self, vertical: f32, horizontal: f32) -> Result<()>;
-    /// Presses or releases a key by platform key code.
-    fn key(&self, code: u16, down: bool) -> Result<()>;
-    fn text(&self, text: &str) -> Result<()>;
-    /// Releases every key and button this driver holds. Must be safe to call
-    /// at any time, from any thread, more than once.
-    fn release_all(&self) -> Result<()>;
+pub trait Desktop: Send + Sync {
+    /// The active window, unless it is one of ours.
+    fn foreground(&self) -> Option<Window>;
+    /// Visible top-level windows of other programs, frontmost first.
+    fn windows(&self) -> Vec<Window>;
+    /// Menus and other popups that belong to a window, frontmost first.
+    fn popups(&self, of: WindowId) -> Vec<Window>;
+    fn cursor(&self) -> Result<Point>;
 }
 
 /// One element of the accessibility tree.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Element {
-    pub role: String,
+    /// Stays the same while the element exists.
+    pub id: u64,
+    pub role: &'static str,
     pub name: String,
     /// Never set for password fields.
     pub value: Option<String>,
     pub is_password: bool,
-    pub enabled: bool,
+    pub disabled: bool,
     pub focused: bool,
+    pub checked: Option<bool>,
+    pub selected: bool,
+    pub expanded: Option<bool>,
     pub bounds: Rect,
+    pub pid: u32,
 }
 
-pub trait UiTree: Send {
-    /// Elements of the foreground window, giving up after `timeout`.
-    fn foreground_elements(&mut self, timeout: Duration) -> Result<Vec<Element>>;
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub enum Shape {
-    Box(Rect),
-    Circle { center: Point, radius: i32 },
-    Arrow { from: Point, to: Point },
-    Text { at: Point, text: String },
-}
-
-pub trait Overlay: Send {
-    fn show(&mut self, shapes: &[Shape], expire_after: Duration) -> Result<()>;
-    fn clear(&mut self) -> Result<()>;
+/// Every call gives up after a fixed time, so a frozen app cannot block us.
+pub trait UiTree: Send + Sync {
+    /// On-screen elements of a window, in tree order.
+    fn elements(&self, window: WindowId) -> Result<Vec<Element>>;
 }

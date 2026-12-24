@@ -12,5 +12,12 @@ doctest = false
 workspace = true
 
 [dependencies]
+base64.workspace = true
 dp-core.workspace = true
+fast_image_resize.workspace = true
+jpeg-encoder.workspace = true
+thiserror.workspace = true
 tracing.workspace = true
+
+[dev-dependencies]
+jpeg-decoder = { version = "0.3", default-features = false }

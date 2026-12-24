@@ -41,6 +41,8 @@ impl Paths {
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
     pub daemon: DaemonConfig,
+    pub screen: ScreenConfig,
+    pub privacy: PrivacyConfig,
     pub log: LogConfig,
 }
 
@@ -56,6 +58,94 @@ impl Default for DaemonConfig {
         Self {
             idle_exit_secs: 600,
         }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ScreenConfig {
+    pub capture: CaptureApi,
+    /// Images are scaled down until their longer side fits.
+    pub image_long_edge: u32,
+    /// JPEG quality, 1 to 100.
+    pub image_quality: u8,
+    /// Elements listed at most per observation.
+    pub max_elements: usize,
+}
+
+impl Default for ScreenConfig {
+    fn default() -> Self {
+        Self {
+            capture: CaptureApi::Auto,
+            image_long_edge: 1280,
+            image_quality: 75,
+            max_elements: 250,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CaptureApi {
+    /// DXGI, or WGC where DXGI does not work.
+    #[default]
+    Auto,
+    Dxgi,
+    Wgc,
+}
+
+/// Windows that are never shown to the AI and never operated.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PrivacyConfig {
+    /// Executable names without `.exe`.
+    pub blocked_apps: Vec<String>,
+    /// Text in window titles, for browser tabs and store apps.
+    pub blocked_titles: Vec<String>,
+}
+
+impl Default for PrivacyConfig {
+    fn default() -> Self {
+        let list = |items: &[&str]| items.iter().map(|s| (*s).to_owned()).collect();
+        Self {
+            blocked_apps: list(&[
+                "1password",
+                "bitwarden",
+                "dashlane",
+                "enpass",
+                "keepass",
+                "keepassxc",
+                "keeperpasswordmanager",
+                "lastpass",
+                "nordpass",
+                "protonpass",
+                "roboform",
+            ]),
+            blocked_titles: list(&[
+                "1password",
+                "bitwarden",
+                "dashlane",
+                "keepass",
+                "lastpass",
+                "password manager",
+                "internet banking",
+                "net banking",
+                "online banking",
+            ]),
+        }
+    }
+}
+
+impl PrivacyConfig {
+    pub fn blocks(&self, app: &str, title: &str) -> bool {
+        let title = title.to_lowercase();
+        self.blocked_apps
+            .iter()
+            .any(|b| b.eq_ignore_ascii_case(app))
+            || self
+                .blocked_titles
+                .iter()
+                .any(|b| !b.is_empty() && title.contains(&b.to_lowercase()))
     }
 }
 
@@ -122,6 +212,14 @@ mod tests {
     #[test]
     fn unknown_key_is_rejected() {
         assert!(toml::from_str::<Config>("[daemon]\nidle_exit = 5").is_err());
+    }
+
+    #[test]
+    fn blocklist_matches_app_exactly_and_title_loosely() {
+        let p = PrivacyConfig::default();
+        assert!(p.blocks("KeePassXC", "x"));
+        assert!(p.blocks("chrome", "City Bank - Internet Banking"));
+        assert!(!p.blocks("notepad", "shopping list"));
     }
 
     #[test]

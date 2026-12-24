@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+mod bench;
 mod doctor;
 mod logging;
 
@@ -29,6 +30,8 @@ enum Command {
     Daemon,
     /// Check that everything works on this computer.
     Doctor,
+    /// Measure speed on this computer.
+    Bench,
     /// End every AI session now.
     Stop {
         /// Also exit the background process.
@@ -59,7 +62,7 @@ fn main() -> anyhow::Result<ExitCode> {
         Command::Daemon => {
             let config = load()?;
             logging::init(&paths, config.log.level, "daemon", Console::Off)?;
-            let result = runtime.block_on(dp_daemon::server::run(pipe_name, &config.daemon));
+            let result = runtime.block_on(dp_daemon::server::run(pipe_name, config));
             if let Err(e) = &result {
                 tracing::error!("daemon failed: {e}");
             }
@@ -73,6 +76,7 @@ fn main() -> anyhow::Result<ExitCode> {
                 ExitCode::FAILURE
             });
         }
+        Command::Bench => bench::run(&load()?)?,
         Command::Stop { daemon } => say(&runtime.block_on(stop(&pipe_name, daemon))?),
     }
     Ok(ExitCode::SUCCESS)
@@ -80,7 +84,7 @@ fn main() -> anyhow::Result<ExitCode> {
 
 async fn stop(pipe_name: &str, daemon: bool) -> anyhow::Result<String> {
     let connected = Client::connect(pipe_name, Role::User).await?;
-    let Some(mut client) = connected else {
+    let Some(client) = connected else {
         return Ok("Nothing to stop: the daemon is not running.".into());
     };
     let request = if daemon {
