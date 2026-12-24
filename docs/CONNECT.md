@@ -6,19 +6,27 @@ command does that for each supported client.
 
 ## 1. Install
 
-You need Windows 10 version 2004 or later, or Windows 11 (64-bit), and
-[Rust](https://rustup.rs) to build.
+You need Windows 10 version 2004 or later, or Windows 11 (64-bit).
+
+**From a release (no developer tools needed):** download
+`deskpilot-windows-x64.zip` from the [Releases](../../../releases/latest)
+page, extract it, open a terminal in the extracted folder and run
 
 ```powershell
-git clone <this repository>
-cd deskpilot
+powershell -ExecutionPolicy Bypass -File install.ps1
+```
+
+**From source:** install [Rust](https://rustup.rs), then
+
+```powershell
 cargo build --release
 powershell -ExecutionPolicy Bypass -File scripts\install.ps1
 ```
 
-The script copies `deskpilot.exe` to `%LOCALAPPDATA%\Programs\DeskPilot`,
-adds that folder to your PATH and runs `deskpilot doctor`. Open a new
-terminal afterwards so that `deskpilot` is found.
+Either way the script copies `deskpilot.exe` to
+`%LOCALAPPDATA%\Programs\DeskPilot`, adds that folder to your PATH and runs
+`deskpilot doctor`. Open a new terminal afterwards so that `deskpilot` is
+found.
 
 Check that everything works on your PC:
 

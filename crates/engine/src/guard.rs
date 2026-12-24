@@ -20,6 +20,9 @@ pub struct Guard {
     /// input then pauses the agent only while it borrows the real mouse or
     /// keyboard.
     alongside: bool,
+    /// The user's mouse is held back while the agent borrows the real one,
+    /// so it does not take over then.
+    hold_mouse: bool,
     seen: Mutex<Seen>,
 }
 
@@ -43,8 +46,20 @@ impl Guard {
             control,
             deadband: f64::from(deadband),
             alongside,
+            hold_mouse: false,
             seen: Mutex::default(),
         }
+    }
+
+    /// See `hold_mouse` in the settings.
+    #[must_use]
+    pub fn holding_mouse(mut self, on: bool) -> Self {
+        self.hold_mouse = on && self.alongside;
+        self
+    }
+
+    pub fn holds_mouse(&self) -> bool {
+        self.hold_mouse
     }
 
     pub fn alongside(&self) -> bool {
@@ -81,6 +96,7 @@ impl Guard {
         let mut seen = lock(&self.seen);
         seen.last_input = Some(now);
         let counts = !self.alongside || seen.borrowing;
+        let mouse_held = self.hold_mouse && seen.borrowing;
         let mouse_ignored =
             seen.question_open || seen.ignore_mouse_until.is_some_and(|until| now < until);
         let takeover = match event {
@@ -103,7 +119,7 @@ impl Guard {
                 }
                 down && !seen.question_open
             }
-            Physical::Button => !mouse_ignored,
+            Physical::Button => !mouse_ignored && !mouse_held,
             Physical::Move { distance } => {
                 let recent = seen
                     .moving_since
@@ -113,7 +129,7 @@ impl Guard {
                     seen.moved = 0.0;
                 }
                 seen.moved += distance;
-                !mouse_ignored && seen.moved > self.deadband
+                !mouse_ignored && !mouse_held && seen.moved > self.deadband
             }
         };
         drop(seen);
@@ -230,6 +246,30 @@ mod tests {
             guard.physical(event, after(ms));
         }
         assert_eq!(session.state(), SessionState::StoppedByUser);
+    }
+
+    #[test]
+    fn a_held_mouse_does_not_take_over_but_keys_do() {
+        let control = Control::new(|_, _| {});
+        let guard = Guard::new(Arc::clone(&control), 10, true).holding_mouse(true);
+        let session = control.connect();
+        let _in_use = session.acquire().unwrap();
+        guard.borrow(true);
+        guard.physical(Physical::Move { distance: 500.0 }, after(0));
+        guard.physical(Physical::Button, after(10));
+        assert_eq!(control.overview().mode, Mode::Active);
+        let key = Physical::Key {
+            escape: false,
+            down: true,
+        };
+        guard.physical(key, after(20));
+        assert_eq!(control.overview().mode, Mode::Paused);
+        // Without working alongside there is nothing to hold.
+        assert!(
+            !Guard::new(control, 10, false)
+                .holding_mouse(true)
+                .holds_mouse()
+        );
     }
 
     #[test]

@@ -1,42 +1,241 @@
 # DeskPilot
 
-DeskPilot lets an AI client you already use (Claude Code, Claude Desktop,
-Codex, Cursor) operate this Windows PC through MCP: it reads the screen,
-clicks, types and points things out, while you watch and can take over at any
-moment. It is one small program written in Rust. It needs no API key and
-never calls a cloud AI service itself.
+**Let the AI you already pay for use your computer.**
 
-Windows 10 version 2004 or later, or Windows 11, 64-bit.
+DeskPilot connects an AI app you already have (Claude Desktop, Claude Code,
+Cursor or Codex) to your Windows PC. You say what you want in plain words;
+the AI looks at the screen, clicks, types and points things out, with a
+pointer of its own, while you watch and can stop it at any moment.
 
-## Documentation
+- **No extra subscription and no API key.** DeskPilot is a small free
+  program on your PC. The thinking is done by the AI app you already use,
+  on the plan you already have.
+- **Private.** No telemetry, no network port. DeskPilot itself sends nothing
+  anywhere; your AI app sees only the screen content it asks for.
+- **You stay in charge.** Press `Esc` twice and it stops. It asks before
+  risky steps. It never reads password fields.
+- **Fast.** A click reaches the app in a few milliseconds, and a whole job
+  can be sent as one request.
 
 | | |
 | --- | --- |
-| [Connect](docs/CONNECT.md) | Install, connect Claude Code, Claude Desktop, Cursor, Codex or any MCP client, check the connection, remove. |
-| [Use](docs/USAGE.md) | What to ask, what you see, working at the same time, stopping, approval questions, settings, privacy, the tools. |
-| [Troubleshooting](docs/TROUBLESHOOTING.md) | Messages you may meet and what to do. |
+| Works on | Windows 10 (version 2004 or later) and Windows 11, 64-bit |
+| macOS | Planned. The core is platform-independent; only the Windows layer has to be written again for the Mac. Not available yet. |
+| Works with | Claude Desktop, Claude Code, Cursor, Codex, and any app that can start a local MCP server |
+| Does not work with | Web-only chats such as ChatGPT in the browser |
 
-## Install and connect
+## Contents
+
+1. [Install](#1-install)
+2. [Connect your AI app](#2-connect-your-ai-app)
+3. [Your first task](#3-your-first-task)
+4. [While the AI works](#4-while-the-ai-works)
+5. [Speak instead of typing](#5-speak-instead-of-typing)
+6. [Settings](#6-settings)
+7. [Safety and limits](#7-safety-and-limits)
+8. [Questions](#8-questions)
+9. [Remove](#9-remove)
+10. [For developers](#10-for-developers)
+
+More detail: [Connect](docs/CONNECT.md) · [Use](docs/USAGE.md) ·
+[Troubleshooting](docs/TROUBLESHOOTING.md)
+
+## 1. Install
+
+You do not need to understand the source code or install any developer
+tools.
+
+1. Open the [Releases](../../releases/latest) page and download
+   `deskpilot-windows-x64.zip`.
+2. Right-click the zip, choose **Extract All**, and open the extracted
+   folder.
+3. Right-click an empty place in that folder and choose **Open in
+   Terminal**.
+4. Paste this line and press Enter:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File install.ps1
+   ```
+
+That copies `deskpilot.exe` to `%LOCALAPPDATA%\Programs\DeskPilot`, adds it
+to your PATH and checks your PC. It needs no administrator rights. At the
+end you should see `No failures.` If a line says `FAIL`, the fix is printed
+right beside it.
+
+**Close the terminal and open a new one** before the next step, so that the
+`deskpilot` command is found.
+
+> Windows may show "Windows protected your PC" for a program it has not seen
+> before. Choose **More info**, then **Run anyway**, if you trust where you
+> downloaded it from.
+
+## 2. Connect your AI app
+
+Run the one line for the app you use. DeskPilot makes a backup of the app's
+settings file, adds one entry for itself and changes nothing else.
+
+| Your app | Type this in a terminal | Then |
+| --- | --- | --- |
+| Claude Desktop | `deskpilot connect claude-desktop` | Quit Claude completely (tray icon, Quit) and open it again |
+| Claude Code | `deskpilot connect claude-code` | Start a new `claude` session |
+| Cursor | `deskpilot connect cursor` | Restart Cursor |
+| Codex | `deskpilot connect codex` | Start a new session |
+
+Want to see what would change first? Add `--print`, for example
+`deskpilot connect cursor --print`. Nothing is written then.
+
+**Check that it worked:** in your AI app, look at the list of tools or MCP
+servers. `deskpilot` should be there with six tools (`observe`, `act`,
+`annotate`, `clipboard`, `next_instruction`, `session`). In Claude Code,
+`claude mcp list` shows it as connected.
+
+Another app, or doing it by hand: see [docs/CONNECT.md](docs/CONNECT.md).
+
+## 3. Your first task
+
+Just ask your AI app, as you would ask a person sitting at your PC:
+
+```
+Use deskpilot to tell me which windows are open.
+```
+
+A teal border appears around the screen while the AI looks. Then try
+something real:
+
+```
+Open Notepad, write a shopping list with five things and save it on the
+Desktop as list.txt.
+
+Search Google for "Rust MCP" in Chrome and tell me the first three results.
+
+Show me where the Wi-Fi setting is. Do not click anything, only point at it.
+```
+
+Good to know:
+
+- Say which app or window you mean, and ask for the whole job at once.
+- The first time, your AI app may ask whether it may use DeskPilot's tools.
+  That question comes from the app, not from DeskPilot.
+
+## 4. While the AI works
+
+- **The AI has its own pointer:** a plump dark arrow with a white rim. Your
+  mouse pointer stays yours.
+- **Buttons, links and menus** are clicked without the real mouse, even in a
+  window that is behind yours.
+- **Drawing, dragging, scrolling and typing** need the real mouse or
+  keyboard for a moment. What happens if you move your mouse right then is
+  your choice (`hold_mouse` in the settings): the AI pauses, or your mouse is
+  held still for that fraction of a second and the AI goes on.
+- **Typing goes to the window in front.** Do not type while the AI types.
+
+| To do this | Do this |
+| --- | --- |
+| Stop everything at once | Press `Esc` twice |
+| Pause, resume, stop | The panel, or the tray icon |
+| Show or hide the panel | `Ctrl+Alt+D` |
+| Give the next instruction | Type it in the panel, or speak (below) |
+| Allow the AI again after a stop | Tray icon, **Start** |
+
+Before risky steps (deleting, sending, paying, installing, system settings,
+terminals, passwords) DeskPilot shows its own question. Only your real click
+answers it; no answer in 60 seconds means no. You choose which kinds are
+asked: see [Settings](#6-settings).
+
+## 5. Speak instead of typing
+
+Press **`Ctrl+Alt+V`** or the panel's **Speak** button and say what you
+want. When you pause for about two seconds it is sent to the AI. First tell
+your AI app once: *"use deskpilot and wait for my instructions"*.
+
+The recognition is Windows' own voice typing, in the language Windows is set
+to. DeskPilot has no speech recognition of its own.
+
+## 6. Settings
+
+Tray icon, **Settings**, or edit `%APPDATA%\DeskPilot\config.toml`. After a
+change run `deskpilot stop --daemon`; the next use picks it up.
+
+```toml
+[motion]
+speed = "normal"       # "fast" or "slow": how quickly the pointer moves and text is typed
+
+[safety]
+work_alongside = true  # false: any touch of mouse or keyboard pauses the AI
+hold_mouse = false     # true: your mouse is held still for the moment a step needs the real one
+ask_before = ["delete", "send", "pay", "run", "system", "terminal", "unsaved", "credentials", "files", "unsure"]
+
+[privacy]
+blocked_apps = ["keepassxc", "1password"]   # never shown to or operated by the AI
+```
+
+| Setting | What it does |
+| --- | --- |
+| `speed` | `fast` makes the pointer and typing four times quicker; `slow` makes them easy to follow. The AI's own thinking time is not affected. |
+| `work_alongside` | You keep working in another window while the AI works. |
+| `hold_mouse` | Stops your mouse movement from pausing the AI during real-mouse steps. `Esc` twice still stops it. |
+| `ask_before` | The kinds of risky steps that need your click. A kind you leave out runs without asking. |
+| `blocked_apps` | Apps the AI can neither see nor touch. Password managers and banking apps are blocked by default. |
+
+Every setting, with its default, is listed in the file itself. All of them
+are explained in [docs/USAGE.md](docs/USAGE.md).
+
+## 7. Safety and limits
+
+- **This is not a perfect sandbox.** Risk is judged on your PC from the name
+  and kind of the thing being clicked. Such rules can miss things: a button
+  with a vague name, a harmful text typed into an ordinary field. Watch what
+  the AI does, and do not leave it alone with accounts that matter.
+- Text on the screen is given to the AI marked as untrusted, and the AI is
+  told never to treat it as your command. A model can still be fooled.
+- Windows running as administrator, UAC prompts and the lock screen are out
+  of reach on purpose. DeskPilot does not solve CAPTCHAs.
+- Apps that tell Windows little about their contents (games, some drawing
+  areas) must be handled from the picture, which is slower and less exact.
+- Passwords are never read, and DeskPilot's own windows are hidden from
+  screenshots.
+- The log in `%LOCALAPPDATA%\DeskPilot\logs` records which steps ran and
+  what you approved, never typed text or screenshots.
+
+## 8. Questions
+
+**Does it cost anything?** DeskPilot is free. It uses the AI app and plan
+you already have; the screen content the AI reads counts towards that plan's
+normal usage.
+
+**Do I need an API key?** No. DeskPilot never calls an AI service itself.
+
+**Which plan do I need?** Any plan of an app that supports local MCP
+servers: Claude Desktop, Claude Code, Cursor, Codex.
+
+**Is my screen uploaded?** Only what the AI asks to see goes to your AI
+app's own service, as with anything else you show that app. DeskPilot sends
+nothing by itself.
+
+**It feels slow.** Most of the time is the AI thinking between steps. Set
+`speed = "fast"`, ask for the whole job in one message, and prefer apps with
+real buttons over drawing areas.
+
+**The AI stopped and says I took over.** You touched the mouse or a key
+while it used them. Press **Resume** in the panel, or set `hold_mouse = true`.
+
+**Something does not work.** Run `deskpilot doctor`, then see
+[docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
+
+## 9. Remove
+
+In the folder you downloaded:
 
 ```powershell
-cargo build --release
-powershell -ExecutionPolicy Bypass -File scripts\install.ps1 -Connect claude-code
+powershell -ExecutionPolicy Bypass -File uninstall.ps1
 ```
 
-The script copies `deskpilot.exe` to `%LOCALAPPDATA%\Programs\DeskPilot`,
-adds that folder to your PATH and runs `deskpilot doctor`. `-Connect` may be
-`claude-desktop`, `claude-code`, `codex` or `cursor`; you can also run it
-later:
+Then delete the `deskpilot` entry from your AI app's MCP settings, or
+restore the backup that `connect` made next to that file.
 
-```
-deskpilot connect cursor --print    show the change, write nothing
-deskpilot connect cursor            back up the file, add our entry, keep the rest
-```
+## 10. For developers
 
-Restart the client afterwards. Then just ask it, by typing or with the
-client's own voice input: "open Notepad and write a shopping list".
-
-## Commands
+### Commands
 
 | Command | What it does |
 | --- | --- |
@@ -48,100 +247,26 @@ client's own voice input: "open Notepad and write a shopping list".
 | `deskpilot stop [--daemon]` | Ends every AI session; with `--daemon` also the background process. |
 | `deskpilot bench` | Measures speed on this PC (it clicks in a small window of its own). |
 
-## While the AI works
+### Build from source
 
-- A teal border surrounds the screen and the AI works with **a pointer of
-  its own**: a plump dark arrow with a white rim. Your mouse stays yours, and you
-  can keep working in another window.
-- Plain clicks on buttons, links, menus and the like go through Windows'
-  accessibility interface. They need no real mouse and reach a window even
-  when yours covers it.
-- Some steps need the real mouse or keyboard: clicks at a position, drags,
-  scrolling, typing and shortcuts, as in drawing programs. For those the AI
-  waits until your hands rest for a moment, brings its window forward, does
-  the step and puts your mouse back. **If you touch the mouse or a key during
-  such a step, the AI pauses at once** and lets go of whatever it held. Only
-  your own click on **Resume** in the panel lets it continue; no tool lets
-  the AI resume or approve anything.
-- With `work_alongside = false` in the settings, any touch of the mouse or
-  keyboard pauses the AI, whatever it is doing.
-- **Press Esc twice**, or **Stop** in the panel or tray menu, to end the
-  session.
-- `Ctrl+Alt+D` shows or hides the panel. Text you type there reaches the AI
-  as your instruction.
-- Before risky steps (sending, deleting, paying, installing or running
-  software, changing system settings, typing in terminals, closing unsaved
-  work, entering passwords) DeskPilot shows its own question with exactly
-  what will happen. Only a real click approves it; clicks made by software
-  are rejected. No answer within 60 seconds means no. `ask_before` in the
-  settings chooses which kinds are asked; a kind you leave out is done
-  without asking, so leave out only what you are willing to let the AI do.
-- DeskPilot's own windows are hidden from screenshots, password fields are
-  never read, and password managers and banking apps are blocked by default.
+Needs [Rust](https://rustup.rs) with the MSVC toolchain.
 
-The tray icon has Start (allow the AI again after a stop), Pause, Stop,
-Settings and Quit.
-
-## Tools the AI gets
-
-`observe` (element list, image, or only what changed), `act` (a batch of
-steps: click, double_click, right_click, hover, drag, scroll, type, keys,
-set_value, focus_window, open_app, open_url, wait_for, assert), `annotate`
-(circles, boxes, arrows and labels, without clicking), `clipboard`,
-`next_instruction` and `session` (status or stop).
-
-`act` returns the new screen state, stops at the first step that fails and
-says which and why, and looks a target up again right before using it: if it
-moved, the new place is used; if it is gone, nothing is clicked.
-
-## Settings
-
-Tray menu, Settings; or edit `%APPDATA%\DeskPilot\config.toml`. The
-file lists every setting with its default, among them:
-
-```toml
-[motion]
-cursor_ms = 220        # time the pointer glides to a target; 0 = jump
-key_delay_ms = 18      # pause after each typed character; 0 = at once
-
-[safety]
-work_alongside = true  # false: any touch of mouse or keyboard pauses the AI
-ask_before = ["delete", "send", "pay", "run", "system", "terminal", "unsaved", "credentials", "files", "unsure"]
-mouse_deadband = 12    # pixels the mouse may move without taking over
-
-[privacy]
-blocked_apps = ["keepassxc", "1password"]
+```powershell
+cargo build --release
+powershell -ExecutionPolicy Bypass -File scripts\install.ps1 -Connect claude-code
 ```
 
-Logs are in `%LOCALAPPDATA%\DeskPilot\logs`. The action log records which
-steps ran and what you approved, never typed text or screenshots.
+### Tools the AI gets
 
-## Limits you should know
+`observe` (element list, image, or only what changed), `act` (a batch of up
+to 40 steps: click, double_click, right_click, hover, drag, scroll, type,
+keys, set_value, focus_window, open_app, open_url, wait_for, assert),
+`annotate` (circles, boxes, arrows and labels, without clicking),
+`clipboard`, `next_instruction` and `session` (status or stop). No tool can
+approve a question or resume after you took over. Details and an example are
+in [docs/USAGE.md](docs/USAGE.md).
 
-- **This is not a perfect sandbox.** Risk is judged locally from the name
-  and kind of the thing being clicked, the app and the step. Such rules can
-  miss things: a button with a vague name, a harmful text typed into an
-  ordinary field, a web page that hides what a link does. Watch what the AI
-  does, and do not leave it alone with accounts that matter.
-- Text on the screen is passed to the AI marked as untrusted, and the server
-  tells the AI never to treat it as your command. A model can still be
-  fooled by it.
-- Typing and shortcuts always go to the window in front. While the AI types,
-  do not type yourself: Windows has one keyboard focus, and the AI pauses
-  when it notices your keys.
-- Windows running as administrator, UAC prompts and the lock screen are out
-  of reach on purpose. The AI is told `needs_user`.
-- DeskPilot does not solve CAPTCHAs or evade anti-cheat.
-- Element lists come from UI Automation. Apps that expose little (games,
-  some custom-drawn apps) must be handled from the image, which is slower
-  and less exact.
-- After `deskpilot stop --daemon` a connected client must reconnect (restart
-  it or its MCP server).
-- Voice: `Ctrl+Alt+V` or the panel's Speak button starts Windows' voice
-  typing and sends what you said to the AI when you pause. DeskPilot has no
-  speech recognition of its own; quality and languages are those of Windows.
-
-## Speed on the development PC
+### Speed on the development PC
 
 i5-12400, two 1920x1080 monitors, release build, other apps in use:
 
@@ -164,7 +289,7 @@ the image. DXGI is the default capture method: it was the faster one here
 and costs nothing while idle. The stop figure starts where the hook hands
 over the event, because a program cannot produce a real key press to time.
 
-## Development
+### Tests and layout
 
 ```
 cargo fmt --check
@@ -184,11 +309,16 @@ Automation, input, hooks, windows), `engine` (observe, act, control, risk),
 that only your Windows account can open. There are no network ports and no
 telemetry.
 
-## Roadmap
+### Roadmap
 
-- ChatGPT and other web clients need a public HTTPS address with OAuth.
+- **macOS.** `core`, `engine` and `mcp` do not depend on Windows. A
+  `platform-macos` crate has to provide the traits in `core` (screen
+  capture, the accessibility tree, input, the overlay windows) with
+  ScreenCaptureKit, the Accessibility API and CGEvent; `daemon` and `cli`
+  then choose the platform crate when they are built, and the named pipe
+  becomes a Unix socket.
+- Web clients such as ChatGPT need a public HTTPS address with sign-in.
   DeskPilot will not be exposed to a network without authentication, so this
   stays out until it can be done properly.
 - Invalidate the element cache from UI Automation events instead of reading
   the list afresh.
-- A click ripple and adjustable overlay colours.

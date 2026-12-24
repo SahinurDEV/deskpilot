@@ -96,6 +96,14 @@ pub trait InputDriver: Send + Sync {
     /// Releases every key and button this driver holds. Safe to call at any
     /// time, from any thread, more than once.
     fn release_all(&self);
+    /// Keeps the user's own mouse still for a moment, so that it cannot
+    /// disturb a step that uses the real mouse, or lets it go again. The
+    /// keyboard is never held: Escape must always get through.
+    fn hold_user_mouse(&self, _on: bool) {}
+    /// Whether a mouse button is pressed right now.
+    fn mouse_button_down(&self) -> bool {
+        false
+    }
 }
 
 /// One element of the accessibility tree.

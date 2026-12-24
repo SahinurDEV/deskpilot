@@ -19,6 +19,9 @@ const SHADOW_REACH: f64 = 7.0;
 /// Room around the shape for its shadow, at 100 % scale.
 const MARGIN: f64 = 9.0;
 const SIZE_AT_100: f64 = 62.0;
+/// The shape is drawn this much smaller than its numbers say, which makes
+/// it about as tall as Windows' own arrow on the same display.
+const SHRINK: f64 = 0.6;
 const INK: COLORREF = rgb(14, 15, 20);
 const SHEEN: COLORREF = rgb(58, 62, 74);
 const WHITE: COLORREF = rgb(255, 255, 255);
@@ -26,7 +29,7 @@ const SHADOW: COLORREF = rgb(0, 0, 0);
 
 /// Distance from the picture's corner to the pointer's tip, in pixels.
 pub fn hotspot(scale: i32) -> i32 {
-    (MARGIN * f64::from(scale) / 100.0).round() as i32
+    (MARGIN * SHRINK * f64::from(scale) / 100.0).round() as i32
 }
 
 fn distance_to_segment(p: (f64, f64), a: (f64, f64), b: (f64, f64)) -> f64 {
@@ -80,7 +83,7 @@ fn sample(p: (f64, f64)) -> (COLORREF, f64) {
 /// what Windows wants. Returns its side length too.
 pub fn render(scale: i32) -> (Vec<u8>, i32) {
     const SUB: i32 = 4;
-    let factor = f64::from(scale) / 100.0;
+    let factor = SHRINK * f64::from(scale) / 100.0;
     let side = (SIZE_AT_100 * factor).ceil() as i32;
     let mut pixels = Vec::with_capacity((side * side * 4) as usize);
     for y in 0..side {

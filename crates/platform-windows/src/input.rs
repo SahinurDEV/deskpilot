@@ -137,6 +137,17 @@ pub fn key_is_down(key: dp_core::keys::Key) -> bool {
 }
 
 impl InputDriver for Injector {
+    fn hold_user_mouse(&self, on: bool) {
+        crate::hooks::hold_mouse(on);
+    }
+
+    fn mouse_button_down(&self) -> bool {
+        [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON]
+            .iter()
+            // SAFETY: no preconditions.
+            .any(|key| unsafe { GetAsyncKeyState(i32::from(key.0)) } < 0)
+    }
+
     fn send(&self, events: &[Input], allowed: &dyn Fn() -> bool) -> Result<bool> {
         let mut inputs = Vec::with_capacity(events.len() * 2);
         let mut changes = Vec::new();

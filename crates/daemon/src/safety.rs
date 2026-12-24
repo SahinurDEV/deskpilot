@@ -33,11 +33,14 @@ impl Safety {
                 (Mode::Idle, false) => Light::Idle,
             });
         });
-        let guard = Arc::new(Guard::new(
-            Arc::clone(&control),
-            config.mouse_deadband,
-            config.work_alongside,
-        ));
+        let guard = Arc::new(
+            Guard::new(
+                Arc::clone(&control),
+                config.mouse_deadband,
+                config.work_alongside,
+            )
+            .holding_mouse(config.hold_mouse),
+        );
         // The hook itself only passes events on. It must return at once, or
         // Windows removes it; and it must never wait for a lock.
         let (events, received) = mpsc::channel::<(Physical, Instant)>();

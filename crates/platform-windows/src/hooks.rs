@@ -4,10 +4,11 @@ use crate::{os_error, physical};
 use dp_core::geometry::Point;
 use dp_core::platform::Physical;
 use dp_core::{Error, Result};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{OnceLock, mpsc};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{LPARAM, LRESULT, POINT, WPARAM};
+use windows::Win32::System::SystemInformation::GetTickCount64;
 use windows::Win32::System::Threading::{
     GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_TIME_CRITICAL,
 };
@@ -176,11 +177,43 @@ unsafe extern "system" fn on_mouse(code: i32, wparam: WPARAM, lparam: LPARAM) ->
         if info.dwExtraInfo == PROBE {
             MOUSE_PROBES.fetch_add(1, Ordering::SeqCst);
         } else if info.flags & MOUSE_INJECTED == 0 {
+            if holding() {
+                // The agent has the real mouse for a moment. The user's own
+                // movement is dropped; our own buttons still work.
+                let message = wparam.0 as u32;
+                if matches!(message, WM_LBUTTONDOWN | WM_LBUTTONUP) {
+                    let at = Point {
+                        x: info.pt.x,
+                        y: info.pt.y,
+                    };
+                    physical::mouse_button(at, true, message == WM_LBUTTONDOWN);
+                }
+                return LRESULT(1);
+            }
             real_mouse(wparam.0 as u32, info.pt);
         }
     }
     // SAFETY: passes on exactly what Windows supplied.
     unsafe { CallNextHookEx(None, code, wparam, lparam) }
+}
+
+/// Until when the user's mouse is held back, as a tick count; 0 = not.
+static HOLD_UNTIL: AtomicU64 = AtomicU64::new(0);
+/// A hold ends by itself, so that a stuck step cannot keep the mouse.
+const LONGEST_HOLD_MS: u64 = 3000;
+
+/// Holds the user's own mouse still, or lets it go. Injected input, the
+/// keyboard and clicks on our own buttons are not affected.
+pub fn hold_mouse(on: bool) {
+    // SAFETY: no preconditions.
+    let now = unsafe { GetTickCount64() };
+    HOLD_UNTIL.store(if on { now + LONGEST_HOLD_MS } else { 0 }, Ordering::SeqCst);
+}
+
+fn holding() -> bool {
+    let until = HOLD_UNTIL.load(Ordering::SeqCst);
+    // SAFETY: no preconditions.
+    until != 0 && unsafe { GetTickCount64() } < until
 }
 
 fn real_mouse(message: u32, to: POINT) {

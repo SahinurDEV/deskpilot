@@ -315,7 +315,7 @@ impl Run<'_> {
     fn glide(&self, to: Point) -> Result<(), String> {
         const FRAME: Duration = Duration::from_millis(8);
         let hands = self.hands;
-        let total = Duration::from_millis(hands.observer.config.motion.cursor_ms.min(2000));
+        let total = Duration::from_millis(hands.observer.config.motion.glide_ms().min(2000));
         let from = (*crate::observe::lock(&hands.pointer))
             .or_else(|| hands.observer.desktop.cursor().ok())
             .unwrap_or(to);
@@ -350,9 +350,19 @@ impl Run<'_> {
         const PATIENCE: Duration = Duration::from_secs(6);
         let hands = self.hands;
         let shared = hands.guard.alongside();
+        let hold = hands.guard.holds_mouse();
         if shared {
             let deadline = Instant::now() + PATIENCE;
-            while hands.guard.quiet_for(Instant::now()) < REST {
+            // With the mouse held back only a pressed button needs waiting
+            // for: taking the mouse then would break what the user drags.
+            let busy = || {
+                if hold {
+                    hands.input.mouse_button_down()
+                } else {
+                    hands.guard.quiet_for(Instant::now()) < REST
+                }
+            };
+            while busy() {
                 self.live()?;
                 if Instant::now() >= deadline {
                     return Err(
@@ -366,10 +376,16 @@ impl Run<'_> {
         }
         let home = hands.observer.desktop.cursor().ok();
         hands.guard.borrow(true);
+        if hold {
+            hands.input.hold_user_mouse(true);
+        }
         let result = work();
         if let (true, true, Ok(_), Some(home)) = (shared, put_mouse_back, &result, home) {
             // If this fails the user has taken over, and has the mouse anyway.
             let _ = self.send(&[Input::Move(home)]);
+        }
+        if hold {
+            hands.input.hold_user_mouse(false);
         }
         hands.guard.borrow(false);
         result
@@ -803,7 +819,7 @@ impl Run<'_> {
         // the limit for the whole text. Taking over stops it mid-word.
         let motion = &self.hands.observer.config.motion;
         let pause = motion
-            .key_delay_ms
+            .key_pause_ms()
             .min(motion.typing_max_ms / strokes.len().max(1) as u64);
         // Without a pause, sending one by one would only cost time.
         let together = if pause == 0 { 40 } else { 1 };

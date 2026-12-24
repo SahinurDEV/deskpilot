@@ -64,6 +64,12 @@ Speak again to cancel; after 30 seconds of silence it stops by itself.
   do presses Resume for it.
 - Typing goes to the window in front. Do not type while the AI types.
 
+Set `hold_mouse = true` if your mouse should not pause the AI: for the
+fraction of a second in which a step uses the real mouse, your own mouse
+movement is held back, and afterwards the pointer is where you left it. Keys
+still pause the AI, and `Esc` twice still stops it. A hold never lasts longer
+than three seconds.
+
 Set `work_alongside = false` if you want every touch of mouse or keyboard to
 pause the AI.
 
@@ -116,12 +122,14 @@ Tray, Settings opens `%APPDATA%\DeskPilot\config.toml`. After a change run
 
 ```toml
 [motion]
+speed = "normal"         # "fast" (four times quicker) or "slow" (easy to follow)
 cursor_ms = 220          # how long the pointer glides to a target; 0 = jump
 key_delay_ms = 18        # pause after each typed character; 0 = at once
 typing_max_ms = 4000     # a long text never takes longer than this
 
 [safety]
 work_alongside = true    # false: any touch of mouse or keyboard pauses the AI
+hold_mouse = false       # true: your mouse is held still while a step needs the real one
 ask_before = ["delete", "send", "pay", "run", "system", "terminal", "unsaved", "credentials", "files", "unsure"]
 ask_when_unsure = true
 mouse_deadband = 12      # pixels the mouse may move before it counts as you

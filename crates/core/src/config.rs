@@ -115,6 +115,9 @@ pub struct SafetyConfig {
     /// input pauses it only while it has to borrow the real mouse or
     /// keyboard. `false`: any input of yours pauses it.
     pub work_alongside: bool,
+    /// While a step uses the real mouse, the user's own mouse movement is
+    /// held back instead of pausing the agent.
+    pub hold_mouse: bool,
 }
 
 impl Default for SafetyConfig {
@@ -139,6 +142,7 @@ impl Default for SafetyConfig {
             .map(String::from)
             .into(),
             work_alongside: true,
+            hold_mouse: false,
         }
     }
 }
@@ -162,6 +166,8 @@ impl Default for PanelConfig {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct MotionConfig {
+    /// One word for how quickly the pointer moves and text is typed.
+    pub speed: Speed,
     /// Time the pointer takes to glide to a target. 0 jumps there.
     pub cursor_ms: u64,
     /// Pause after each typed character. 0 types everything at once.
@@ -170,9 +176,41 @@ pub struct MotionConfig {
     pub typing_max_ms: u64,
 }
 
+/// `fast` shortens the pointer's glide and the typing pauses to a quarter;
+/// `slow` makes them two and a half times as long, to follow along easily.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Speed {
+    Slow,
+    #[default]
+    Normal,
+    Fast,
+}
+
+impl MotionConfig {
+    fn paced(&self, ms: u64) -> u64 {
+        match self.speed {
+            Speed::Slow => ms * 5 / 2,
+            Speed::Normal => ms,
+            Speed::Fast => ms / 4,
+        }
+    }
+
+    /// Time the pointer takes to glide to a target at the chosen speed.
+    pub fn glide_ms(&self) -> u64 {
+        self.paced(self.cursor_ms)
+    }
+
+    /// Pause after each typed character at the chosen speed.
+    pub fn key_pause_ms(&self) -> u64 {
+        self.paced(self.key_delay_ms)
+    }
+}
+
 impl Default for MotionConfig {
     fn default() -> Self {
         Self {
+            speed: Speed::Normal,
             cursor_ms: 220,
             key_delay_ms: 18,
             typing_max_ms: 4000,
@@ -283,6 +321,9 @@ impl Config {
 ## such steps without asking.
 # ask_before = [\"delete\", \"send\", \"pay\", \"run\", \"system\", \"terminal\", \"unsaved\", \"credentials\", \"files\", \"unsure\"]
 # work_alongside = true      # false: any touch of mouse or keyboard pauses the AI
+## true: while a step uses the real mouse (a fraction of a second), your own
+## mouse is held still instead of pausing the AI. Esc twice still stops it.
+# hold_mouse = false
 
 [privacy]
 # These replace the built-in lists.
@@ -296,6 +337,7 @@ impl Config {
 # max_elements = 250
 
 [motion]
+# speed = \"normal\"         # \"fast\" or \"slow\": how quickly the pointer moves and text is typed
 # cursor_ms = 220           # time the pointer glides to a target; 0 = jump
 # key_delay_ms = 18         # pause after each typed character; 0 = at once
 # typing_max_ms = 4000      # long texts speed up to finish within this time
