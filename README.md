@@ -25,7 +25,7 @@ pointer of its own, while you watch and can stop it at any moment.
 | Works on | Windows 10 (version 2004 or later) and Windows 11, 64-bit |
 | macOS | Planned. The core is platform-independent; only the Windows layer has to be written again for the Mac. Not available yet. |
 | Works with | Claude Desktop, Claude Code, Cursor, Codex, and any app that can start a local MCP server |
-| Does not work with | Web-only chats such as ChatGPT in the browser |
+| Also works with | Claude on your phone or claude.ai, through [remote access](#6-use-it-from-your-phone) |
 
 ## Contents
 
@@ -34,12 +34,13 @@ pointer of its own, while you watch and can stop it at any moment.
 3. [Your first task](#3-your-first-task)
 4. [While the AI works](#4-while-the-ai-works)
 5. [Speak instead of typing](#5-speak-instead-of-typing)
-6. [Settings](#6-settings)
-7. [Safety and limits](#7-safety-and-limits)
-8. [Questions](#8-questions)
-9. [Remove](#9-remove)
-10. [For developers](#10-for-developers)
-11. [License](#11-license)
+6. [Use it from your phone](#6-use-it-from-your-phone)
+7. [Settings](#7-settings)
+8. [Safety and limits](#8-safety-and-limits)
+9. [Questions](#9-questions)
+10. [Remove](#10-remove)
+11. [For developers](#11-for-developers)
+12. [License](#12-license)
 
 More detail: [Connect](docs/CONNECT.md) · [Use](docs/USAGE.md) ·
 [Troubleshooting](docs/TROUBLESHOOTING.md)
@@ -145,7 +146,7 @@ Good to know:
 Before risky steps (deleting, sending, paying, installing, system settings,
 terminals, passwords) DeskPilot shows its own question. Only your real click
 answers it; no answer in 60 seconds means no. You choose which kinds are
-asked: see [Settings](#6-settings).
+asked: see [Settings](#7-settings).
 
 ## 5. Speak instead of typing
 
@@ -156,7 +157,96 @@ your AI app once: *"use deskpilot and wait for my instructions"*.
 The recognition is Windows' own voice typing, in the language Windows is set
 to. DeskPilot has no speech recognition of its own.
 
-## 6. Settings
+## 6. Use it from your phone
+
+Normally the AI app and DeskPilot run on the same PC. **Remote access** lets
+an AI app that is somewhere else operate the PC: the Claude app on your
+phone, claude.ai in a browser, or Claude Code on a laptop. You write "on my
+PC, open the report and export it as PDF" from the sofa, and it happens on
+the PC.
+
+It is **off** until you turn it on, and nobody gets in without a click on
+the PC itself. Each person runs it for their own PC, with their own address;
+there is no shared server in between.
+
+**You need:** the PC switched on, signed in and not locked; an AI app that
+takes custom connectors (in Claude: the paid plans); and `cloudflared`, a
+free tunnel program:
+
+```powershell
+winget install Cloudflare.cloudflared
+```
+
+### The quick way (no domain needed)
+
+1. On the PC, open a terminal and run:
+
+   ```powershell
+   deskpilot remote
+   ```
+
+   It prints an address such as
+   `https://four-random-words.trycloudflare.com/mcp`. Leave the window open.
+   The pill at the top of the screen turns amber: **Remote on**.
+2. In Claude: **Settings > Connectors > Add custom connector**. Paste the
+   address and give it a name such as "My PC". Leave the sign-in method as
+   it is detected (OAuth, automatic registration).
+3. Press **Connect**. Your browser shows a four-digit code and "Confirm on
+   your PC".
+4. On the PC, DeskPilot shows the same code. **If the two codes match, click
+   Allow on the PC.**
+5. Start a chat, on any device signed in to your account, and ask for
+   something on your PC.
+
+The address is new every time you run `deskpilot remote`, so the connector
+has to be added again. Good for trying it out.
+
+### The lasting way (your own domain)
+
+With a domain whose DNS is at Cloudflare (the free plan is enough) the
+address stays the same and you pair only once. No server or VPS is needed:
+`cloudflared` on the PC connects outwards to Cloudflare.
+
+1. Create a tunnel once: in the Cloudflare dashboard open **Zero Trust >
+   Networks > Tunnels**, create a tunnel and install its connector on the PC
+   with the command shown there.
+2. Add a **public hostname** to the tunnel: for example subdomain `pc`, your
+   domain, service `http://127.0.0.1:47821`.
+3. On the PC run, with your own address:
+
+   ```powershell
+   deskpilot remote --url https://pc.your-domain.example
+   ```
+
+4. Add `https://pc.your-domain.example/mcp` as a custom connector and pair
+   as in steps 2 to 4 above.
+
+Any other tunnel or reverse proxy works the same way (Tailscale Funnel,
+ngrok with a fixed domain), as long as it ends HTTPS and passes the `Host`
+header on unchanged.
+
+### Turn it off
+
+| To do this | Do this |
+| --- | --- |
+| Turn remote access off | `Ctrl+C` in the window that runs `deskpilot remote` |
+| End everything | `deskpilot stop --daemon` |
+| Make every paired app pair again | `deskpilot remote --forget` |
+
+### Before you rely on it
+
+- **Whoever is paired can see the screen and use the mouse and keyboard.**
+  Never click Allow on a pairing question you did not start yourself.
+- Questions before risky steps appear on the PC and wait for a real click.
+  When nobody is there, the answer is no after 60 seconds.
+- A key pressed on the PC pauses the AI; only the panel's Resume button on
+  the PC lets it go on.
+- A locked PC cannot be operated. Disconnecting a Remote Desktop session
+  locks it.
+
+Details, settings and how it is protected: [docs/REMOTE.md](docs/REMOTE.md).
+
+## 7. Settings
 
 Tray icon, **Settings**, or edit `%APPDATA%\DeskPilot\config.toml`. After a
 change run `deskpilot stop --daemon`; the next use picks it up.
@@ -189,7 +279,7 @@ blocked_apps = ["keepassxc", "1password"]   # never shown to or operated by the 
 Every setting, with its default, is listed in the file itself. All of them
 are explained in [docs/USAGE.md](docs/USAGE.md).
 
-## 7. Safety and limits
+## 8. Safety and limits
 
 - **This is not a perfect sandbox.** Risk is judged on your PC from the name
   and kind of the thing being clicked. Such rules can miss things: a button
@@ -209,10 +299,10 @@ are explained in [docs/USAGE.md](docs/USAGE.md).
 - The log in `%LOCALAPPDATA%\DeskPilot\logs` records which steps ran and
   what you approved, never typed text or screenshots.
 
-## 8. Questions
+## 9. Questions
 
 **Does it cost anything?** DeskPilot is free for noncommercial use (see
-[License](#11-license)). It uses the AI app and plan
+[License](#12-license)). It uses the AI app and plan
 you already have; the screen content the AI reads counts towards that plan's
 normal usage.
 
@@ -225,6 +315,14 @@ servers: Claude Desktop, Claude Code, Cursor, Codex.
 app's own service, as with anything else you show that app. DeskPilot sends
 nothing by itself.
 
+**Can other people use my address?** No, and they should not. An address
+leads to one PC. Everyone who uses DeskPilot runs `deskpilot remote` on
+their own PC and gets their own address; nothing passes through a server of
+the project.
+
+**Can I use it from my phone?** Yes, see
+[Use it from your phone](#6-use-it-from-your-phone).
+
 **It feels slow.** Most of the time is the AI thinking between steps. Set
 `speed = "fast"`, ask for the whole job in one message, and prefer apps with
 real buttons over drawing areas.
@@ -235,7 +333,7 @@ while it used them. Press **Resume** in the panel, or set `hold_mouse = true`.
 **Something does not work.** Run `deskpilot doctor`, then see
 [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 
-## 9. Remove
+## 10. Remove
 
 In the folder you downloaded:
 
@@ -246,7 +344,7 @@ powershell -ExecutionPolicy Bypass -File uninstall.ps1
 Then delete the `deskpilot` entry from your AI app's MCP settings, or
 restore the backup that `connect` made next to that file.
 
-## 10. For developers
+## 11. For developers
 
 ### Commands
 
@@ -338,7 +436,7 @@ only and takes nothing without a token (`crates/mcp/src/oauth.rs`).
 - Invalidate the element cache from UI Automation events instead of reading
   the list afresh.
 
-## 11. License
+## 12. License
 
 DeskPilot is source-available under the
 [PolyForm Noncommercial License 1.0.0](LICENSE.md).
