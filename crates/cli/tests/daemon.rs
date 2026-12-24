@@ -263,3 +263,29 @@ fn broken_settings_are_reported_not_ignored() {
     let message = String::from_utf8(output.stderr).unwrap();
     assert!(message.contains("unknown field `idle`"), "{message}");
 }
+
+/// The daemon must not keep open what its starter merely inherited, such as
+/// the pipe of a script that ran the command which started it.
+#[test]
+fn a_started_daemon_does_not_hold_the_callers_pipes() {
+    let env = Env::new("pipes");
+    let exe = env.command(&[]).get_program().to_owned();
+    let mut shell = std::process::Command::new("cmd");
+    shell.arg("/C").arg(exe).arg("doctor");
+    for (key, value) in env.command(&[]).get_envs() {
+        shell.env(key, value.unwrap());
+    }
+    let mut child = shell.stdout(std::process::Stdio::piped()).spawn().unwrap();
+    let mut output = child.stdout.take().unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut text = String::new();
+        output.read_to_string(&mut text).unwrap();
+        tx.send(text).unwrap();
+    });
+    let text = rx
+        .recv_timeout(Duration::from_secs(20))
+        .expect("the pipe stayed open");
+    assert!(text.contains("[ok  ] Daemon"), "{text}");
+    child.wait().unwrap();
+}
