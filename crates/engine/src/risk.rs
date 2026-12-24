@@ -102,7 +102,10 @@ const RISKY_WORDS: &[(&str, &[&str])] = &[
     (
         "deletes or discards something",
         &[
-            "clear",
+            "clear all",
+            "clear browsing",
+            "clear data",
+            "clear history",
             "delete",
             "discard",
             "don't save",
@@ -212,6 +215,46 @@ fn has_phrase(text: &str, phrase: &str) -> bool {
 
 fn in_list(app: &str, list: &[&str]) -> bool {
     list.contains(&app)
+}
+
+/// Every kind of risk, by the name used in the settings.
+pub const KINDS: [&str; 10] = [
+    "delete",
+    "send",
+    "pay",
+    "run",
+    "system",
+    "terminal",
+    "unsaved",
+    "credentials",
+    "files",
+    "unsure",
+];
+
+/// The kind of risk a reason from `reason` belongs to.
+pub fn kind(why: &str) -> &'static str {
+    let has = |words: &[&str]| words.iter().any(|w| why.contains(w));
+    if has(&["delete", "discard"]) {
+        "delete"
+    } else if has(&["unsaved"]) {
+        "unsaved"
+    } else if has(&["password", "sign-in"]) {
+        "credentials"
+    } else if has(&["runs commands", "runs a command"]) {
+        "terminal"
+    } else if has(&["pays"]) {
+        "pay"
+    } else if has(&["installs", "run a program", "powerful system program"]) {
+        "run"
+    } else if has(&["setting", "security"]) {
+        "system"
+    } else if has(&["send", "submit", "publish"]) {
+        "send"
+    } else if has(&["move files"]) {
+        "files"
+    } else {
+        "unsure"
+    }
 }
 
 /// Why the step needs approval, or `None` if it may simply run.
@@ -521,5 +564,39 @@ mod tests {
         let mut field = target("edit", "Password");
         field.is_password = true;
         assert!(asks_type("chrome", "secret", field));
+    }
+
+    #[test]
+    fn every_reason_has_its_kind() {
+        for (why, expected) in [
+            ("deletes or discards something", "delete"),
+            ("may delete what is selected", "delete"),
+            ("sends or publishes something", "send"),
+            ("may send a message", "send"),
+            ("may send or submit something", "send"),
+            ("may submit a form", "send"),
+            ("pays, orders or agrees to something", "pay"),
+            ("installs or runs software", "run"),
+            ("may run a program", "run"),
+            ("opens a powerful system program", "run"),
+            ("changes access or security", "system"),
+            ("changes a system setting", "system"),
+            ("types into a program that runs commands", "terminal"),
+            ("pastes into a program that runs commands", "terminal"),
+            ("runs a command", "terminal"),
+            ("closes a window with unsaved work", "unsaved"),
+            ("closes a document with unsaved work", "unsaved"),
+            ("fills in a password field", "credentials"),
+            ("submits your sign-in details", "credentials"),
+            ("may move files", "files"),
+            ("confirms something that cannot be judged here", "unsure"),
+            ("it is not clear what this click does", "unsure"),
+        ] {
+            assert_eq!(kind(why), expected, "{why}");
+            assert!(KINDS.contains(&expected));
+        }
+        // Clearing a calculator or a search box is not a deletion.
+        assert!(!asks_click("calculatorapp", "button", "Clear"));
+        assert!(asks_click("chrome", "button", "Clear browsing data"));
     }
 }

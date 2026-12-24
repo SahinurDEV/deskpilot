@@ -42,12 +42,21 @@ client's own voice input: "open Notepad and write a shopping list".
 
 ## While the AI works
 
-- A teal border surrounds the screen and the pointer becomes DeskPilot's own
-  teal pointer. It glides to its targets and types at a readable pace.
-- **Touch the mouse or any key and the AI pauses at once** and lets go of
-  whatever it was holding. The panel appears at the top of the screen. Only
-  your own click on **Resume** (or sending an instruction from the panel)
-  lets it continue. No tool lets the AI resume or approve anything.
+- A teal border surrounds the screen and the AI works with **a pointer of
+  its own**: a teal arrow with an amber light. Your mouse stays yours, and you
+  can keep working in another window.
+- Plain clicks on buttons, links, menus and the like go through Windows'
+  accessibility interface. They need no real mouse and reach a window even
+  when yours covers it.
+- Some steps need the real mouse or keyboard: clicks at a position, drags,
+  scrolling, typing and shortcuts, as in drawing programs. For those the AI
+  waits until your hands rest for a moment, brings its window forward, does
+  the step and puts your mouse back. **If you touch the mouse or a key during
+  such a step, the AI pauses at once** and lets go of whatever it held. Only
+  your own click on **Resume** in the panel lets it continue; no tool lets
+  the AI resume or approve anything.
+- With `work_alongside = false` in the settings, any touch of the mouse or
+  keyboard pauses the AI, whatever it is doing.
 - **Press Esc twice**, or **Stop** in the panel or tray menu, to end the
   session.
 - `Ctrl+Alt+D` shows or hides the panel. Text you type there reaches the AI
@@ -56,7 +65,9 @@ client's own voice input: "open Notepad and write a shopping list".
   software, changing system settings, typing in terminals, closing unsaved
   work, entering passwords) DeskPilot shows its own question with exactly
   what will happen. Only a real click approves it; clicks made by software
-  are rejected. No answer within 60 seconds means no.
+  are rejected. No answer within 60 seconds means no. `ask_before` in the
+  settings chooses which kinds are asked; a kind you leave out is done
+  without asking, so leave out only what you are willing to let the AI do.
 - DeskPilot's own windows are hidden from screenshots, password fields are
   never read, and password managers and banking apps are blocked by default.
 
@@ -86,6 +97,8 @@ cursor_ms = 220        # time the pointer glides to a target; 0 = jump
 key_delay_ms = 18      # pause after each typed character; 0 = at once
 
 [safety]
+work_alongside = true  # false: any touch of mouse or keyboard pauses the AI
+ask_before = ["delete", "send", "pay", "run", "system", "terminal", "unsaved", "credentials", "files", "unsure"]
 mouse_deadband = 12    # pixels the mouse may move without taking over
 
 [privacy]
@@ -105,6 +118,9 @@ steps ran and what you approved, never typed text or screenshots.
 - Text on the screen is passed to the AI marked as untrusted, and the server
   tells the AI never to treat it as your command. A model can still be
   fooled by it.
+- Typing and shortcuts always go to the window in front. While the AI types,
+  do not type yourself: Windows has one keyboard focus, and the AI pauses
+  when it notices your keys.
 - Windows running as administrator, UAC prompts and the lock screen are out
   of reach on purpose. The AI is told `needs_user`.
 - DeskPilot does not solve CAPTCHAs or evade anti-cheat.

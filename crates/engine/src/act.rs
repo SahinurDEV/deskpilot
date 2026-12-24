@@ -517,6 +517,21 @@ impl Run<'_> {
         }))
     }
 
+    /// Makes a target reachable for the real mouse. If the user has put
+    /// another window over the agent's, that one is brought forward first.
+    fn uncovered(&self, step: &Step, aim: Aim) -> Result<Aim, String> {
+        if aim.covered.is_none() || !self.hands.guard.alongside() {
+            aim.reachable()?;
+            return Ok(aim);
+        }
+        let desktop = &self.hands.observer.desktop;
+        desktop.focus(aim.window.id).map_err(|e| e.to_string())?;
+        self.hands.observer.settle(&|| self.live().is_ok());
+        let again = self.aim(step)?.ok_or("the target disappeared meanwhile")?;
+        again.reachable()?;
+        Ok(again)
+    }
+
     /// Refuses windows the agent must not or cannot operate.
     fn usable(&self, window: &Window) -> Result<(), String> {
         if window.pid == std::process::id() {
@@ -582,6 +597,19 @@ impl Run<'_> {
         let Some(why) = risk::reason(action, &place, unsure) else {
             return Ok(false);
         };
+        // The user chooses which kinds of risk are worth a question.
+        let kind = risk::kind(&why);
+        if !hands
+            .observer
+            .config
+            .safety
+            .ask_before
+            .iter()
+            .any(|k| k == kind)
+        {
+            info!(target: "actions", why, kind, "not asked: turned off in the settings");
+            return Ok(false);
+        }
         let question = format!(
             "The AI wants to:\n{what}\nin {} — \"{}\"\n\nAsked because this {why}.",
             window.app,
@@ -648,7 +676,7 @@ impl Run<'_> {
                 Ok(false) | Err(_) => {}
             }
         }
-        aim.reachable()?;
+        let aim = self.uncovered(step, aim)?;
         let mut events = vec![Input::Move(aim.point)];
         for _ in 0..times {
             events.extend([Input::Button(button, true), Input::Button(button, false)]);
@@ -673,7 +701,7 @@ impl Run<'_> {
         let what = format!("drag {} to another place", name_of(from.target.as_ref()));
         self.approve(&Action::Drag, &from.window, &what)?;
         self.hands.ui.highlight(Some(from.area));
-        from.reachable()?;
+        let from = self.uncovered(step, from)?;
         self.glide(from.point)?;
         self.with_real_input(true, || {
             self.send(&[
