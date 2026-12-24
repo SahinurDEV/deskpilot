@@ -1,80 +1,169 @@
 # DeskPilot
 
-A local MCP server that will let AI clients (Claude Desktop, Claude Code, Codex,
-Cursor) see and operate a Windows PC. The client you already use does the
-thinking; DeskPilot needs no API key and calls no cloud service.
+DeskPilot lets an AI client you already use (Claude Code, Claude Desktop,
+Codex, Cursor) operate this Windows PC through MCP: it reads the screen,
+clicks, types and points things out, while you watch and can take over at any
+moment. It is one small program written in Rust. It needs no API key and
+never calls a cloud AI service itself.
 
-**Status: phase 1 of 6.** The background process, its private pipe, the MCP
-handshake and `doctor` work. It **cannot see the screen or control input yet**.
+Windows 10 version 2004 or later, or Windows 11, 64-bit.
 
-## Try it
+## Install and connect
 
 ```powershell
 cargo build --release
-.\target\release\deskpilot.exe doctor
-.\target\release\deskpilot.exe stop            # end every AI session
-.\target\release\deskpilot.exe stop --daemon   # and exit the background process
+powershell -ExecutionPolicy Bypass -File scripts\install.ps1 -Connect claude-code
 ```
 
-Register with Claude Code:
-
-```powershell
-claude mcp add --scope user deskpilot -- "<full path>\deskpilot.exe" mcp
-```
-
-The only tool so far is `session` (`status` or `stop`).
-
-A running daemon locks `deskpilot.exe`. Run `stop --daemon` before rebuilding.
-
-## How it fits together
+The script copies `deskpilot.exe` to `%LOCALAPPDATA%\Programs\DeskPilot`,
+adds that folder to your PATH and runs `deskpilot doctor`. `-Connect` may be
+`claude-desktop`, `claude-code`, `codex` or `cursor`; you can also run it
+later:
 
 ```
-AI client --stdio--> deskpilot mcp --named pipe--> deskpilot daemon
+deskpilot connect cursor --print    show the change, write nothing
+deskpilot connect cursor            back up the file, add our entry, keep the rest
 ```
 
-| Crate | Responsibility |
-|---|---|
-| `core` | Types, OS traits, settings, pipe protocol, product name |
-| `platform-windows` | Windows code; the only crate with `unsafe` |
-| `engine` | Platform-independent behaviour; for now, who may control input |
-| `daemon` | Resident process, and the client that reaches or starts it |
-| `mcp` | MCP server on stdio |
-| `cli` | The `deskpilot` executable |
+Restart the client afterwards. Then just ask it, by typing or with the
+client's own voice input: "open Notepad and write a shopping list".
 
-## Safety so far
+## Commands
 
-- The pipe accepts only the current Windows user, refuses network clients and
-  sandboxed low-integrity processes. Clients check that the pipe is owned by the
-  same user. There are no network ports and no telemetry.
-- One session can hold input control. Others get `busy`. Control ends when the
-  client disconnects or crashes.
-- `deskpilot stop` is final for connected sessions, and an AI session cannot
-  restart a daemon you shut down. Reconnect the server in the AI client to begin
-  a new session.
-- This is not a sandbox. An AI client that can also run shell commands has your
-  user rights regardless of DeskPilot.
+| Command | What it does |
+| --- | --- |
+| `deskpilot mcp` | The MCP server on stdin/stdout. Clients run this. |
+| `deskpilot daemon` | The background process. Starts by itself when needed. |
+| `deskpilot connect <client> [--print]` | Registers DeskPilot with a client. |
+| `deskpilot doctor` | Checks Windows, capture, UI Automation, hooks, monitors, the daemon and clients, with a fix for each failure. |
+| `deskpilot pause` | Makes the AI wait. Only the panel's Resume button lets it go on. |
+| `deskpilot stop [--daemon]` | Ends every AI session; with `--daemon` also the background process. |
+| `deskpilot bench` | Measures speed on this PC (it clicks in a small window of its own). |
+
+## While the AI works
+
+- A teal border surrounds the screen and the pointer becomes DeskPilot's own
+  teal pointer. It glides to its targets and types at a readable pace.
+- **Touch the mouse or any key and the AI pauses at once** and lets go of
+  whatever it was holding. The panel appears at the top of the screen. Only
+  your own click on **Resume** (or sending an instruction from the panel)
+  lets it continue. No tool lets the AI resume or approve anything.
+- **Press Esc twice**, or **Stop** in the panel or tray menu, to end the
+  session.
+- `Ctrl+Alt+D` shows or hides the panel. Text you type there reaches the AI
+  as your instruction.
+- Before risky steps (sending, deleting, paying, installing or running
+  software, changing system settings, typing in terminals, closing unsaved
+  work, entering passwords) DeskPilot shows its own question with exactly
+  what will happen. Only a real click approves it; clicks made by software
+  are rejected. No answer within 60 seconds means no.
+- DeskPilot's own windows are hidden from screenshots, password fields are
+  never read, and password managers and banking apps are blocked by default.
+
+The tray icon has Start (allow the AI again after a stop), Pause, Stop,
+Settings and Quit.
+
+## Tools the AI gets
+
+`observe` (element list, image, or only what changed), `act` (a batch of
+steps: click, double_click, right_click, hover, drag, scroll, type, keys,
+set_value, focus_window, open_app, open_url, wait_for, assert), `annotate`
+(circles, boxes, arrows and labels, without clicking), `clipboard`,
+`next_instruction` and `session` (status or stop).
+
+`act` returns the new screen state, stops at the first step that fails and
+says which and why, and looks a target up again right before using it: if it
+moved, the new place is used; if it is gone, nothing is clicked.
 
 ## Settings
 
-`%APPDATA%\DeskPilot\config.toml`, optional. Unknown keys are errors.
+Tray menu, Settings; or edit `%LOCALAPPDATA%\DeskPilot\config.toml`. The
+file lists every setting with its default, among them:
 
 ```toml
-[daemon]
-idle_exit_secs = 600   # exit after this long without connections; 0 = never
+[motion]
+cursor_ms = 220        # time the pointer glides to a target; 0 = jump
+key_delay_ms = 18      # pause after each typed character; 0 = at once
 
-[log]
-level = "info"         # error, warn, info, debug
+[safety]
+mouse_deadband = 12    # pixels the mouse may move without taking over
+
+[privacy]
+blocked_apps = ["keepassxc", "1password"]
 ```
 
-Logs are in `%LOCALAPPDATA%\DeskPilot\logs`, kept for seven days.
+Logs are in `%LOCALAPPDATA%\DeskPilot\logs`. The action log records which
+steps ran and what you approved, never typed text or screenshots.
+
+## Limits you should know
+
+- **This is not a perfect sandbox.** Risk is judged locally from the name
+  and kind of the thing being clicked, the app and the step. Such rules can
+  miss things: a button with a vague name, a harmful text typed into an
+  ordinary field, a web page that hides what a link does. Watch what the AI
+  does, and do not leave it alone with accounts that matter.
+- Text on the screen is passed to the AI marked as untrusted, and the server
+  tells the AI never to treat it as your command. A model can still be
+  fooled by it.
+- Windows running as administrator, UAC prompts and the lock screen are out
+  of reach on purpose. The AI is told `needs_user`.
+- DeskPilot does not solve CAPTCHAs or evade anti-cheat.
+- Element lists come from UI Automation. Apps that expose little (games,
+  some custom-drawn apps) must be handled from the image, which is slower
+  and less exact.
+- After `deskpilot stop --daemon` a connected client must reconnect (restart
+  it or its MCP server).
+- Voice: DeskPilot has no speech recognition of its own. Speak to your AI
+  client, or dictate into the panel with Windows' `Win+H`.
+
+## Speed on the development PC
+
+i5-12400, two 1920x1080 monitors, release build, other apps in use:
+
+| Measure | p50 | p95 | Target | |
+| --- | --- | --- | --- | --- |
+| Frame to 1280x720 JPEG (DXGI) | 16.4 ms | 25.6 ms | < 30 | ok |
+| Frame to 1280x720 JPEG (WGC) | 18.3 ms | 34.3 ms | < 30 | missed |
+| Element list, 36 to 94 elements | 30 to 36 ms | 36 to 55 ms | < 100 | ok |
+| Element list, Chrome, 285 elements | 103 ms | 156 ms | < 100 | missed |
+| Element list, Teams, 183 elements | 136 ms | 192 ms | < 100 | missed |
+| Click: request to received by the app | 1.9 ms | 7.5 ms | < 10 | ok |
+| Stop: hook to held button released | 0.3 ms | 1.0 ms | < 50 | ok |
+| Idle daemon | 0.00 % of a core | | < 1 % | ok |
+| Executable | 7.1 MB | | < 15 MB | ok |
+
+Large element trees miss the target because each list is read afresh from
+the app, and the time is spent inside the app answering. One app (WhatsApp)
+did not answer within the time limit at all; DeskPilot then falls back to
+the image. DXGI is the default capture method: it was the faster one here
+and costs nothing while idle. The stop figure starts where the hook hands
+over the event, because a program cannot produce a real key press to time.
 
 ## Development
 
-```powershell
+```
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
-cargo test
+cargo test --workspace --lib --bins
+cargo test -p dp-cli --test daemon
+cargo test -p dp-cli --test desktop -- --test-threads=1
 ```
 
-To rename the product, change `crates/core/src/product.rs` and the `[[bin]]`
-name in `crates/cli/Cargo.toml` (and the matching `CARGO_BIN_EXE_` in its tests).
+The last line moves the real mouse and types in a small test window. Keep
+your hands off meanwhile: your input pauses the agent, as it should, and
+those tests then fail.
+
+Crates: `core` (types, settings, protocol), `platform-windows` (capture, UI
+Automation, input, hooks, windows), `engine` (observe, act, control, risk),
+`daemon`, `mcp`, `cli`. The MCP server talks to the daemon over a named pipe
+that only your Windows account can open. There are no network ports and no
+telemetry.
+
+## Roadmap
+
+- ChatGPT and other web clients need a public HTTPS address with OAuth.
+  DeskPilot will not be exposed to a network without authentication, so this
+  stays out until it can be done properly.
+- Invalidate the element cache from UI Automation events instead of reading
+  the list afresh.
+- A click ripple and adjustable overlay colours.
