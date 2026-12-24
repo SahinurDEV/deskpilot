@@ -8,6 +8,14 @@ never calls a cloud AI service itself.
 
 Windows 10 version 2004 or later, or Windows 11, 64-bit.
 
+## Documentation
+
+| | |
+| --- | --- |
+| [Connect](docs/CONNECT.md) | Install, connect Claude Code, Claude Desktop, Cursor, Codex or any MCP client, check the connection, remove. |
+| [Use](docs/USAGE.md) | What to ask, what you see, working at the same time, stopping, approval questions, settings, privacy, the tools. |
+| [Troubleshooting](docs/TROUBLESHOOTING.md) | Messages you may meet and what to do. |
+
 ## Install and connect
 
 ```powershell
