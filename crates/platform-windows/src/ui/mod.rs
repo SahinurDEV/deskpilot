@@ -5,6 +5,7 @@
 //! calling Windows, because many calls re-enter the window procedure.
 
 mod draw;
+mod glass;
 mod pointer;
 
 use crate::desktop::hwnd;
@@ -298,6 +299,8 @@ fn create_windows() -> Result<()> {
         };
         let panel = create(WINDOW_EX_STYLE(0))?;
         let question = create(WS_EX_NOACTIVATE)?;
+        glass::apply(panel);
+        glass::apply(question);
         let overlay = create(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE)?;
         let pointer = create(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE)?;
         pointer::apply(pointer.0 as isize, current_monitor().1);
@@ -576,10 +579,10 @@ fn panel_buttons(light: Light, scale: i32) -> Vec<PanelButton> {
     match light {
         Light::Paused => row.push((ID_RESUME, "Resume", TEAL)),
         Light::Stopped => row.push((ID_START, "Allow again", TEAL)),
-        Light::Active | Light::Idle => row.push((ID_PAUSE, "Pause", GREY)),
+        Light::Active | Light::Idle => row.push((ID_PAUSE, "Pause", quiet())),
     }
     row.push((ID_STOP, "Stop", RED));
-    row.push((ID_HIDE, "Hide", GREY));
+    row.push((ID_HIDE, "Hide", quiet()));
     let s = |v: i32| v * scale / 100;
     row.into_iter()
         .enumerate()
@@ -616,7 +619,7 @@ fn register_panel_buttons(window: isize) {
 
 fn describe(light: Light) -> (&'static str, COLORREF) {
     match light {
-        Light::Idle => ("Ready. No AI is in control.", GREY),
+        Light::Idle => ("Ready. No AI is in control.", MUTED),
         Light::Active => ("The AI is working. Esc twice or Stop ends it.", TEAL),
         Light::Paused => ("Paused. You are in control.", AMBER),
         Light::Stopped => ("Stopped. The AI cannot continue.", RED),
@@ -634,7 +637,8 @@ const fn style(size: i32, color: COLORREF) -> TextStyle {
 }
 
 fn draw_button(canvas: &Canvas, area: &Rect, label: &str, color: COLORREF, scale: i32) {
-    canvas.round(area, color, 8 * scale / 100);
+    // A pill, as on a phone.
+    canvas.round(area, color, area.bottom - area.top);
     let text = TextStyle {
         bold: true,
         center: true,
@@ -651,8 +655,7 @@ fn paint_panel(window: HWND, canvas: &Canvas, area: &Rect) {
     let scale = scale_of(window);
     let s = |v: i32| v * scale / 100;
     let (status, color) = describe(light);
-    canvas.fill(area, BACKGROUND);
-    canvas.fill(&Rect::new(0, 0, area.right, s(3)), color);
+    canvas.fill(area, ground());
     canvas.round(&Rect::new(s(16), s(17), s(26), s(27)), color, s(10));
     let title = TextStyle {
         bold: true,
@@ -667,7 +670,7 @@ fn paint_panel(window: HWND, canvas: &Canvas, area: &Rect) {
     };
     let line = Rect::new(s(16), s(34), right, s(56));
     canvas.text(step, &line, style(s(13), MUTED), false);
-    canvas.round(&Rect::new(s(16), s(60), right, s(90)), FIELD, s(6));
+    canvas.round(&Rect::new(s(16), s(60), right, s(92)), pane(), s(32));
     for b in panel_buttons(light, scale) {
         draw_button(canvas, &b.area, b.label, b.color, scale);
     }
@@ -720,17 +723,17 @@ fn paint_question(window: HWND, canvas: &Canvas, area: &Rect) {
     let scale = scale_of(window);
     let s = |v: i32| v * scale / 100;
     let layout = QuestionLayout::new(window.0 as isize, &text, scale);
-    canvas.fill(area, BACKGROUND);
-    canvas.fill(&Rect::new(0, 0, area.right, s(4)), AMBER);
+    canvas.fill(area, ground());
+    canvas.round(&Rect::new(s(20), s(22), s(30), s(32)), AMBER, s(10));
     let title = TextStyle {
         bold: true,
         ..style(s(16), AMBER)
     };
     let heading = format!("{} needs your approval", product::NAME);
-    let line = Rect::new(s(20), s(14), area.right - s(20), s(40));
+    let line = Rect::new(s(38), s(14), area.right - s(20), s(40));
     canvas.text(&heading, &line, title, false);
     canvas.text(&text, &layout.text, question_style(scale), false);
-    draw_button(canvas, &layout.deny, "Deny", GREY, scale);
+    draw_button(canvas, &layout.deny, "Deny", quiet(), scale);
     draw_button(canvas, &layout.allow, "Allow once", TEAL, scale);
 }
 
@@ -913,7 +916,7 @@ unsafe extern "system" fn procedure(
         WM_ERASEBKGND => LRESULT(1), // painting covers everything
         WM_SIZE if window.0 as isize == windows.panel => {
             let s = |v: i32| v * scale_of(window) / 100;
-            let field = Rect::new(s(24), s(66), s(PANEL_SIZE.0 - 24), s(86));
+            let field = Rect::new(s(32), s(66), s(PANEL_SIZE.0 - 32), s(86));
             // SAFETY: the edit control is a child on this thread, and it
             // takes ownership of the font for the rest of the process.
             unsafe {
@@ -958,8 +961,8 @@ unsafe extern "system" fn procedure(
             // lives as long as the process.
             let brush = unsafe {
                 SetTextColor(dc, TEXT);
-                SetBkColor(dc, FIELD);
-                *BRUSH.get_or_init(|| CreateSolidBrush(FIELD).0 as isize)
+                SetBkColor(dc, pane());
+                *BRUSH.get_or_init(|| CreateSolidBrush(pane()).0 as isize)
             };
             LRESULT(brush)
         }

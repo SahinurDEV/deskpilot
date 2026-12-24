@@ -1,7 +1,7 @@
-//! The agent's own mouse pointer: a picture that travels with the real one
-//! while the agent is in control, so that everyone sees who is moving it.
+//! The agent's own mouse pointer: a plump dark arrow with a white rim, drawn
+//! as a picture, so that everyone sees who is moving it.
 
-use super::draw::{AMBER, TEAL, rgb};
+use super::draw::rgb;
 use crate::desktop::hwnd;
 use windows::Win32::Foundation::{COLORREF, POINT, SIZE};
 use windows::Win32::Graphics::Gdi::{
@@ -10,24 +10,19 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{ULW_ALPHA, UpdateLayeredWindow};
 
-/// Outline of the pointer at 100 % scale, with its tip at the origin.
-const SHAPE: [(f64, f64); 7] = [
-    (0.0, 0.0),
-    (0.0, 33.0),
-    (8.5, 25.5),
-    (14.5, 39.0),
-    (21.5, 36.0),
-    (15.5, 23.0),
-    (27.0, 22.5),
-];
+/// The pointer is a triangle grown by `ROUND` on every side, which makes it
+/// plump with round corners. Its tip then lies at the origin. 100 % scale.
+const SHAPE: [(f64, f64); 3] = [(4.3, 4.3), (9.0, 28.0), (28.0, 15.0)];
+const ROUND: f64 = 5.6;
+const RIM: f64 = 2.7;
+const SHADOW_REACH: f64 = 7.0;
 /// Room around the shape for its shadow, at 100 % scale.
 const MARGIN: f64 = 9.0;
 const SIZE_AT_100: f64 = 62.0;
-const BADGE: (f64, f64) = (30.0, 40.0);
-const BADGE_RADIUS: f64 = 6.5;
-const LIGHT: COLORREF = rgb(94, 226, 204);
+const INK: COLORREF = rgb(14, 15, 20);
+const SHEEN: COLORREF = rgb(58, 62, 74);
 const WHITE: COLORREF = rgb(255, 255, 255);
-const SHADOW: COLORREF = rgb(8, 16, 28);
+const SHADOW: COLORREF = rgb(0, 0, 0);
 
 /// Distance from the picture's corner to the pointer's tip, in pixels.
 pub fn hotspot(scale: i32) -> i32 {
@@ -41,8 +36,8 @@ fn distance_to_segment(p: (f64, f64), a: (f64, f64), b: (f64, f64)) -> f64 {
     (p.0 - a.0 - dx * along).hypot(p.1 - a.1 - dy * along)
 }
 
-/// Colour and opacity at a point given at 100 % scale.
-fn sample(p: (f64, f64)) -> (COLORREF, f64) {
+/// Distance from the triangle: negative inside it.
+fn distance(p: (f64, f64)) -> f64 {
     let edges = || (0..SHAPE.len()).map(|i| (SHAPE[i], SHAPE[(i + 1) % SHAPE.len()]));
     let inside = edges()
         .filter(|(a, b)| (a.1 > p.1) != (b.1 > p.1))
@@ -53,24 +48,32 @@ fn sample(p: (f64, f64)) -> (COLORREF, f64) {
     let edge = edges()
         .map(|(a, b)| distance_to_segment(p, a, b))
         .fold(f64::MAX, f64::min);
-    // A small amber light at the tail sets it apart from every system pointer.
-    let light = (p.0 - BADGE.0).hypot(p.1 - BADGE.1);
-    if light < BADGE_RADIUS {
-        let color = if light < BADGE_RADIUS - 1.6 {
-            AMBER
-        } else {
-            WHITE
+    if inside { -edge } else { edge }
+}
+
+/// Colour and opacity at a point given at 100 % scale: a dark body with a
+/// sheen towards the tip, a white rim, and a soft shadow that falls a
+/// little downwards.
+fn sample(p: (f64, f64)) -> (COLORREF, f64) {
+    let d = distance(p) - ROUND;
+    if d <= -RIM {
+        // The sheen fades out from the tip.
+        let glow = (1.0 - (p.0 + p.1) / 30.0).clamp(0.0, 1.0).powi(2);
+        let mix = |shift: u32| {
+            let (ink, sheen) = (INK.0 >> shift & 255, SHEEN.0 >> shift & 255);
+            (f64::from(ink) + f64::from(sheen - ink) * glow).round() as u32
         };
-        return (color, 1.0);
+        return (COLORREF(mix(16) << 16 | mix(8) << 8 | mix(0)), 1.0);
     }
-    match (inside, edge) {
-        (true, d) if d < 1.7 => (WHITE, 1.0),
-        // Lighter towards the tip.
-        (true, _) if p.1 < 14.0 => (LIGHT, 1.0),
-        (true, _) => (TEAL, 1.0),
-        (false, d) if d < 6.0 => (SHADOW, 0.34 * (1.0 - d / 6.0).powi(2)),
-        (false, _) => (SHADOW, 0.0),
+    if d <= 0.0 {
+        return (WHITE, 1.0);
     }
+    let below = distance((p.0, p.1 - 1.6)) - ROUND;
+    if below < SHADOW_REACH {
+        let fade = 1.0 - below.max(0.0) / SHADOW_REACH;
+        return (SHADOW, 0.42 * fade * fade);
+    }
+    (SHADOW, 0.0)
 }
 
 /// The picture as BGRA with colours already multiplied by opacity, which is
