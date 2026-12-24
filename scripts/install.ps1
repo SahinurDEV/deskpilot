@@ -25,7 +25,18 @@ New-Item -ItemType Directory -Force $dir | Out-Null
 if (Test-Path $target) {
     & $target stop --daemon | Out-Null
 }
-Copy-Item $Exe $target -Force
+try {
+    Copy-Item $Exe $target -Force
+} catch {
+    # An AI app still runs the old copy. A running program can be renamed,
+    # so move it aside; it is removed at the next install.
+    $old = Join-Path $dir 'deskpilot.old.exe'
+    Remove-Item $old -Force -ErrorAction SilentlyContinue
+    Rename-Item $target $old
+    Copy-Item $Exe $target -Force
+    Write-Host "An AI app was still using the old version. Restart that app (or reconnect its MCP servers) to use the new one."
+}
+Remove-Item (Join-Path $dir 'deskpilot.old.exe') -Force -ErrorAction SilentlyContinue
 Write-Host "Installed $target"
 
 $path = [Environment]::GetEnvironmentVariable('Path', 'User')

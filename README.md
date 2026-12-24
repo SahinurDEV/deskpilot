@@ -50,6 +50,17 @@ More detail: [Connect](docs/CONNECT.md) · [Use](docs/USAGE.md) ·
 You do not need to understand the source code or install any developer
 tools.
 
+**The short way.** Press `Win+X`, choose **Terminal**, paste this line and
+press Enter:
+
+```powershell
+irm https://raw.githubusercontent.com/SahinurDEV/deskpilot/main/scripts/get.ps1 | iex
+```
+
+It downloads the newest release, installs it and checks your PC.
+
+**By hand, if you prefer:**
+
 1. Open the [Releases](../../releases/latest) page and download
    `deskpilot-windows-x64.zip`.
 2. Right-click the zip, choose **Extract All**, and open the extracted
