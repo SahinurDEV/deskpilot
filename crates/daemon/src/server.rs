@@ -118,6 +118,8 @@ pub async fn run(pipe_name: String, config: Config, paths: Paths) -> dp_core::Re
             guard: Arc::clone(&safety.guard),
             input: safety.input,
             ui,
+            pointer: std::sync::Mutex::new(None),
+            stage: std::sync::Mutex::new(None),
             takeover_works: Box::new(hooks::ensure_working),
         },
         instructions: Instructions::default(),

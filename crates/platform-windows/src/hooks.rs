@@ -177,12 +177,6 @@ unsafe extern "system" fn on_mouse(code: i32, wparam: WPARAM, lparam: LPARAM) ->
             MOUSE_PROBES.fetch_add(1, Ordering::SeqCst);
         } else if info.flags & MOUSE_INJECTED == 0 {
             real_mouse(wparam.0 as u32, info.pt);
-        } else if wparam.0 as u32 == WM_MOUSEMOVE {
-            // The agent's own pointer picture travels with its moves.
-            crate::ui::pointer_moved(Point {
-                x: info.pt.x,
-                y: info.pt.y,
-            });
         }
     }
     // SAFETY: passes on exactly what Windows supplied.

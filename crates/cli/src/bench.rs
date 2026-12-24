@@ -106,6 +106,7 @@ struct NoUi;
 impl Ui for NoUi {
     fn light(&self, _: Light) {}
     fn step(&self, _: &str) {}
+    fn pointer(&self, _: Point) {}
     fn highlight(&self, _: Option<Rect>) {}
     fn annotate(&self, _: Vec<Shape>, _: Duration) {}
     fn confirm(&self, _: &str, _: Duration, _: &dyn Fn() -> bool) -> bool {

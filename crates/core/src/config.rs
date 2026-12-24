@@ -108,6 +108,10 @@ pub struct SafetyConfig {
     pub control_idle_secs: u64,
     /// An unanswered question counts as "no" after this long.
     pub confirm_timeout_secs: u64,
+    /// The agent works with a pointer of its own and you keep yours. Your
+    /// input pauses it only while it has to borrow the real mouse or
+    /// keyboard. `false`: any input of yours pauses it.
+    pub work_alongside: bool,
 }
 
 impl Default for SafetyConfig {
@@ -117,6 +121,7 @@ impl Default for SafetyConfig {
             ask_when_unsure: true,
             control_idle_secs: 30,
             confirm_timeout_secs: 60,
+            work_alongside: true,
         }
     }
 }
@@ -257,6 +262,7 @@ impl Config {
 # ask_when_unsure = true     # also ask before clicking unidentifiable things
 # control_idle_secs = 30     # control ends after this long without a step
 # confirm_timeout_secs = 60  # an unanswered question counts as no
+# work_alongside = true      # false: any touch of mouse or keyboard pauses the AI
 
 [privacy]
 # These replace the built-in lists.

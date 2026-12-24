@@ -7,14 +7,14 @@ use crate::risk::{self, Action, Place};
 use crate::states::State;
 use dp_core::geometry::{Point, Rect};
 use dp_core::keys::{Chord, Key};
-use dp_core::platform::{Element, Input, InputDriver, MouseButton, Shape, Ui, Window};
+use dp_core::platform::{Element, Input, InputDriver, MouseButton, Shape, Ui, Window, WindowId};
 use dp_core::protocol::SessionState;
 use dp_core::tools::{
     ActParams, AnnotateParams, ClipboardAction, ClipboardParams, Do, MarkKind, ObserveMode, Step,
     ToolReply, Until,
 };
 use std::fmt::Write;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tracing::info;
 
@@ -34,6 +34,11 @@ pub struct Hands {
     pub guard: Arc<Guard>,
     pub input: Arc<dyn InputDriver>,
     pub ui: Arc<dyn Ui>,
+    /// Where the agent's own pointer was last shown.
+    pub pointer: Mutex<Option<Point>>,
+    /// The window the agent is working in, which need not be the one the
+    /// user has in front.
+    pub stage: Mutex<Option<WindowId>>,
     /// Fails if the user could not take over right now.
     pub takeover_works: Box<dyn Fn() -> dp_core::Result<()> + Send + Sync>,
 }
@@ -59,7 +64,17 @@ struct Aim {
     point: Point,
     target: Option<risk::Target>,
     area: Rect,
+    /// The window the target belongs to.
     window: Window,
+    element: Option<u64>,
+    /// Why the real mouse could not reach the target.
+    covered: Option<String>,
+}
+
+impl Aim {
+    fn reachable(&self) -> Result<(), String> {
+        self.covered.clone().map_or(Ok(()), Err)
+    }
 }
 
 fn has_target(step: &Step) -> bool {
@@ -249,7 +264,7 @@ impl Hands {
             Some(failure) => format!("{failure}{notes}"),
             None => format!("ok: {total} steps\n{notes}"),
         };
-        let window = self.observer.desktop.foreground();
+        let window = run.stage();
         let mut reply =
             self.observer
                 .render(ObserveMode::Auto, window, None, run.base, &heading)?;
@@ -295,29 +310,69 @@ impl Run<'_> {
         }
     }
 
-    /// Moves the pointer to a place the way a hand would: quick in the
-    /// middle, gentle at both ends. Stops at once if the user takes over.
+    /// Moves the agent's own pointer to a place the way a hand would: quick
+    /// in the middle, gentle at both ends. The real mouse stays where it is.
     fn glide(&self, to: Point) -> Result<(), String> {
         const FRAME: Duration = Duration::from_millis(8);
         let hands = self.hands;
         let total = Duration::from_millis(hands.observer.config.motion.cursor_ms.min(2000));
-        let Ok(from) = hands.observer.desktop.cursor() else {
-            return self.send(&[Input::Move(to)]);
-        };
+        let from = (*crate::observe::lock(&hands.pointer))
+            .or_else(|| hands.observer.desktop.cursor().ok())
+            .unwrap_or(to);
         let (dx, dy) = (f64::from(to.x - from.x), f64::from(to.y - from.y));
         // Short hops need less time.
         let share = (dx.hypot(dy) / 600.0).clamp(0.35, 1.0);
         let frames = (total.as_secs_f64() * share / FRAME.as_secs_f64()) as u32;
         for frame in 1..frames {
+            self.live()?;
             let t = f64::from(frame) / f64::from(frames);
             let eased = t * t * (3.0 - 2.0 * t);
-            self.send(&[Input::Move(Point {
+            hands.ui.pointer(Point {
                 x: from.x + (dx * eased).round() as i32,
                 y: from.y + (dy * eased).round() as i32,
-            })])?;
+            });
             std::thread::sleep(FRAME);
         }
-        self.send(&[Input::Move(to)])
+        hands.ui.pointer(to);
+        *crate::observe::lock(&hands.pointer) = Some(to);
+        self.live()
+    }
+
+    /// Runs a part that needs the real mouse or keyboard. When the user
+    /// works alongside, it waits for their hands to rest, and afterwards
+    /// puts their mouse back where it was.
+    fn with_real_input<T>(
+        &self,
+        put_mouse_back: bool,
+        work: impl FnOnce() -> Result<T, String>,
+    ) -> Result<T, String> {
+        const REST: Duration = Duration::from_millis(350);
+        const PATIENCE: Duration = Duration::from_secs(6);
+        let hands = self.hands;
+        let shared = hands.guard.alongside();
+        if shared {
+            let deadline = Instant::now() + PATIENCE;
+            while hands.guard.quiet_for(Instant::now()) < REST {
+                self.live()?;
+                if Instant::now() >= deadline {
+                    return Err(
+                        "this step needs the real mouse or keyboard, and the user is \
+                                using them. Tell the user, or wait with next_instruction."
+                            .into(),
+                    );
+                }
+                std::thread::sleep(Duration::from_millis(40));
+            }
+        }
+        let home = hands.observer.desktop.cursor().ok();
+        hands.guard.borrow(true);
+        let result = work();
+        if let (true, true, Ok(_), Some(home)) = (shared, put_mouse_back, &result, home) {
+            // If this fails the user has taken over, and has the mouse anyway.
+            let _ = self.send(&[Input::Move(home)]);
+        }
+        hands.guard.borrow(false);
+        result
     }
 
     fn step(&self, step: &Step) -> StepResult {
@@ -349,6 +404,9 @@ impl Run<'_> {
                 // Scrolled out of view, perhaps.
                 let _ = tree.reveal(id);
                 element = tree.refresh(id).map_err(|e| e.to_string())?;
+            }
+            if let Some(element) = &element {
+                self.enter(element.window);
             }
             return Ok(element.map_or(Found::Missing, Found::Element));
         }
@@ -384,7 +442,7 @@ impl Run<'_> {
     /// The element in the active window that matches role and name now.
     fn select(&self, step: &Step) -> Option<Element> {
         let observer = &self.hands.observer;
-        let window = observer.desktop.foreground()?;
+        let window = self.stage()?;
         if observer.is_blocked(&window) {
             return None;
         }
@@ -409,7 +467,7 @@ impl Run<'_> {
     /// Where to point for a target, and what is there. `None`: missing.
     fn aim(&self, step: &Step) -> Result<Option<Aim>, String> {
         let hands = self.hands;
-        let (point, target, area, home) = match self.find(step)? {
+        let (point, target, area, home, element) = match self.find(step)? {
             Found::NotAsked | Found::Missing => return Ok(None),
             Found::Element(e) => {
                 let monitors = hands.observer.monitors().map_err(|e| e.to_string())?;
@@ -418,34 +476,44 @@ impl Run<'_> {
                     .filter_map(|m| m.bounds.intersect(&e.bounds))
                     .max_by_key(Rect::area)
                     .ok_or_else(|| format!("\"{}\" is not on the screen", short(&e.name, 40)))?;
-                (visible.center(), Some(risk_target(&e)), e.bounds, e.window)
+                let target = Some(risk_target(&e));
+                (visible.center(), target, e.bounds, e.window, Some(e.id))
             }
             Found::Spot(p) => {
                 let under = hands.observer.tree.at_point(p).ok().flatten();
                 let area = Rect::new(p.x - 12, p.y - 12, p.x + 12, p.y + 12);
-                (p, under.as_ref().map(risk_target), area, 0)
+                (p, under.as_ref().map(risk_target), area, 0, None)
             }
         };
         let desktop = &hands.observer.desktop;
-        let window = desktop
-            .window_at(point)
+        let on_top = desktop.window_at(point);
+        let own = desktop.windows().into_iter().find(|w| w.id == home);
+        let window = own
+            .or_else(|| on_top.clone())
             .ok_or("there is no window at the target")?;
         self.usable(&window)?;
-        let in_home = home == 0
-            || window.id == home
-            || desktop.popups(home).iter().any(|p| p.id == window.id);
-        if !in_home {
-            return Err(format!(
-                "the target is covered by {} \"{}\"",
-                window.app,
-                short(&window.title, 40)
-            ));
-        }
+        let covered = match &on_top {
+            None => Some("there is no window at the target".to_owned()),
+            Some(top) => {
+                let in_home = home == 0
+                    || top.id == home
+                    || desktop.popups(home).iter().any(|p| p.id == top.id);
+                if in_home {
+                    self.usable(top)?;
+                    None
+                } else {
+                    let title = short(&top.title, 40);
+                    Some(format!("the target is covered by {} \"{title}\"", top.app))
+                }
+            }
+        };
         Ok(Some(Aim {
             point,
             target,
             area,
             window,
+            element,
+            covered,
         }))
     }
 
@@ -463,10 +531,38 @@ impl Run<'_> {
         }
     }
 
+    /// The window the agent works in: the one it last opened, focused or
+    /// touched, or a dialog of the same program in front of it. Until there
+    /// is one, the window in front.
+    fn stage(&self) -> Option<Window> {
+        let desktop = &self.hands.observer.desktop;
+        let front = desktop.foreground();
+        let staged = (*crate::observe::lock(&self.hands.stage))
+            .filter(|_| self.hands.guard.alongside())
+            .and_then(|id| desktop.windows().into_iter().find(|w| w.id == id));
+        match (staged, front) {
+            (Some(staged), Some(front)) if front.pid == staged.pid => Some(front),
+            (Some(staged), _) => Some(staged),
+            (None, front) => front,
+        }
+    }
+
+    fn enter(&self, window: WindowId) {
+        if window != 0 {
+            *crate::observe::lock(&self.hands.stage) = Some(window);
+        }
+    }
+
+    /// The window that typing goes to. Brings the agent's window to the
+    /// front if the user has moved on to another program.
     fn active_window(&self) -> Result<Window, String> {
-        let window = self.hands.observer.desktop.foreground();
-        let window = window.ok_or("no window is active")?;
+        let desktop = &self.hands.observer.desktop;
+        let window = self.stage().ok_or("no window is active")?;
         self.usable(&window)?;
+        if desktop.foreground().map(|w| w.id) != Some(window.id) {
+            desktop.focus(window.id).map_err(|e| e.to_string())?;
+            self.hands.observer.settle(&|| self.live().is_ok());
+        }
         Ok(window)
     }
 
@@ -539,13 +635,26 @@ impl Run<'_> {
             _ => (MouseButton::Left, 1),
         };
         self.glide(aim.point)?;
-        // The move is repeated with the press, so that nothing can come
-        // between arriving and clicking.
+        // Most controls can be pressed through the accessibility interface:
+        // the real mouse stays with the user, and the window may even be
+        // covered by another.
+        if let (Do::Click, true, Some(id)) =
+            (step.action, self.hands.guard.alongside(), aim.element)
+        {
+            match self.hands.observer.tree.invoke(id) {
+                // No answer in time: the press opened something that keeps the
+                // app busy, as a dialog does. It did happen.
+                Ok(true) | Err(dp_core::Error::Timeout(_)) => return Ok(Outcome::Done),
+                Ok(false) | Err(_) => {}
+            }
+        }
+        aim.reachable()?;
         let mut events = vec![Input::Move(aim.point)];
         for _ in 0..times {
             events.extend([Input::Button(button, true), Input::Button(button, false)]);
         }
-        self.send(&events)?;
+        // A pointer that was only moved there must stay there.
+        self.with_real_input(step.action != Do::Hover, || self.send(&events))?;
         Ok(Outcome::Done)
     }
 
@@ -564,24 +673,31 @@ impl Run<'_> {
         let what = format!("drag {} to another place", name_of(from.target.as_ref()));
         self.approve(&Action::Drag, &from.window, &what)?;
         self.hands.ui.highlight(Some(from.area));
-        self.send(&[
-            Input::Move(from.point),
-            Input::Button(MouseButton::Left, true),
-        ])?;
-        // Programs only start a drag once the mouse really travels.
-        let (dx, dy) = (to.x - from.point.x, to.y - from.point.y);
-        let moves = (f64::from(dx).hypot(f64::from(dy)) / 40.0)
-            .ceil()
-            .clamp(4.0, 60.0) as i32;
-        for i in 1..=moves {
-            std::thread::sleep(Duration::from_millis(8));
-            self.send(&[Input::Move(Point {
-                x: from.point.x + dx * i / moves,
-                y: from.point.y + dy * i / moves,
-            })])?;
-        }
-        std::thread::sleep(Duration::from_millis(30));
-        self.send(&[Input::Button(MouseButton::Left, false)])?;
+        from.reachable()?;
+        self.glide(from.point)?;
+        self.with_real_input(true, || {
+            self.send(&[
+                Input::Move(from.point),
+                Input::Button(MouseButton::Left, true),
+            ])?;
+            // Programs only start a drag once the mouse really travels.
+            let (dx, dy) = (to.x - from.point.x, to.y - from.point.y);
+            let moves = (f64::from(dx).hypot(f64::from(dy)) / 40.0)
+                .ceil()
+                .clamp(4.0, 60.0) as i32;
+            for i in 1..=moves {
+                std::thread::sleep(Duration::from_millis(8));
+                let at = Point {
+                    x: from.point.x + dx * i / moves,
+                    y: from.point.y + dy * i / moves,
+                };
+                self.hands.ui.pointer(at);
+                self.send(&[Input::Move(at)])?;
+            }
+            std::thread::sleep(Duration::from_millis(30));
+            self.send(&[Input::Button(MouseButton::Left, false)])
+        })?;
+        *crate::observe::lock(&self.hands.pointer) = Some(to);
         Ok(Outcome::Done)
     }
 
@@ -599,7 +715,9 @@ impl Run<'_> {
             (down, right) => (down.unwrap_or(0.0), right.unwrap_or(0.0)),
         };
         self.glide(point)?;
-        self.send(&[Input::Move(point), Input::Scroll { down, right }])?;
+        self.with_real_input(true, || {
+            self.send(&[Input::Move(point), Input::Scroll { down, right }])
+        })?;
         Ok(Outcome::Done)
     }
 
@@ -661,12 +779,15 @@ impl Run<'_> {
             .min(motion.typing_max_ms / strokes.len().max(1) as u64);
         // Without a pause, sending one by one would only cost time.
         let together = if pause == 0 { 40 } else { 1 };
-        for part in strokes.chunks(together) {
-            self.send(&part.concat())?;
-            if pause > 0 {
-                std::thread::sleep(Duration::from_millis(pause));
+        self.with_real_input(false, || {
+            for part in strokes.chunks(together) {
+                self.send(&part.concat())?;
+                if pause > 0 {
+                    std::thread::sleep(Duration::from_millis(pause));
+                }
             }
-        }
+            Ok(())
+        })?;
         info!(target: "actions", chars = text.chars().count(), "typed");
         Ok(Outcome::Done)
     }
@@ -701,7 +822,7 @@ impl Run<'_> {
                 .map(|k| Input::Key(*k, true))
                 .chain(up.map(|k| Input::Key(*k, false)))
                 .collect();
-            self.send(&events)?;
+            self.with_real_input(false, || self.send(&events))?;
         }
         Ok(Outcome::Done)
     }
@@ -755,6 +876,12 @@ impl Run<'_> {
             };
         };
         self.usable(&window)?;
+        self.enter(window.id);
+        if self.hands.guard.alongside() {
+            // It comes to the front only when the real keyboard is needed,
+            // so the user's own window keeps the focus until then.
+            return Ok(Outcome::Done);
+        }
         let focused = self.hands.observer.desktop.focus(window.id);
         focused.map(|()| Outcome::Done).map_err(|e| e.to_string())
     }
@@ -814,6 +941,7 @@ impl Run<'_> {
         info!(target: "actions", app = app.name, "opening app");
         desktop.open_app(&app).map_err(|e| e.to_string())?;
         self.await_new_window(&before, active)?;
+        self.enter(desktop.foreground().map_or(0, |w| w.id));
         Ok(Outcome::Done)
     }
 
@@ -835,6 +963,7 @@ impl Run<'_> {
                 || now.map(|w| w.title) != title
                 || desktop.windows().len() != before.len();
             if changed {
+                self.enter(desktop.foreground().map_or(0, |w| w.id));
                 return Ok(Outcome::Done);
             }
             std::thread::sleep(POLL);
@@ -861,14 +990,19 @@ impl Run<'_> {
             Until::Disappears => exists().map(|found| !found),
             Until::Window => {
                 let query = step.window.as_deref().unwrap_or_default().to_lowercase();
-                Ok(observer.desktop.foreground().is_some_and(|w| {
-                    !observer.is_blocked(&w)
+                let matches = |w: &Window| {
+                    !observer.is_blocked(w)
                         && (w.title.to_lowercase().contains(&query) || w.app.contains(&query))
-                }))
+                };
+                if let Some(front) = observer.desktop.foreground().filter(|w| matches(w)) {
+                    self.enter(front.id);
+                    return Ok(true);
+                }
+                Ok(self.stage().is_some_and(|w| matches(&w)))
             }
             Until::Text => {
                 let text = step.text.as_deref().unwrap_or_default().to_lowercase();
-                let Some(window) = observer.desktop.foreground() else {
+                let Some(window) = self.stage() else {
                     return Ok(false);
                 };
                 if observer.is_blocked(&window) {

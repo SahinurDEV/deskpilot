@@ -185,6 +185,8 @@ pub trait Ui: Send + Sync {
     fn light(&self, light: Light);
     /// What the agent is doing, for the panel.
     fn step(&self, text: &str);
+    /// Where the agent's own pointer is shown.
+    fn pointer(&self, at: Point);
     /// Marks the agent's target.
     fn highlight(&self, area: Option<Rect>);
     fn annotate(&self, shapes: Vec<Shape>, expire_after: Duration);

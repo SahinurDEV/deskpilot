@@ -16,6 +16,10 @@ const AFTER_QUESTION: Duration = Duration::from_millis(1200);
 pub struct Guard {
     control: Arc<Control>,
     deadband: f64,
+    /// The user may keep working while the agent uses its own pointer; their
+    /// input then pauses the agent only while it borrows the real mouse or
+    /// keyboard.
+    alongside: bool,
     seen: Mutex<Seen>,
 }
 
@@ -27,16 +31,40 @@ struct Seen {
     moving_since: Option<Instant>,
     question_open: bool,
     ignore_mouse_until: Option<Instant>,
+    /// The agent is using the real mouse or keyboard right now.
+    borrowing: bool,
+    last_input: Option<Instant>,
 }
 
 impl Guard {
     /// `deadband` is how many pixels the mouse may move unnoticed.
-    pub fn new(control: Arc<Control>, deadband: u32) -> Self {
+    pub fn new(control: Arc<Control>, deadband: u32, alongside: bool) -> Self {
         Self {
             control,
             deadband: f64::from(deadband),
+            alongside,
             seen: Mutex::default(),
         }
+    }
+
+    pub fn alongside(&self) -> bool {
+        self.alongside
+    }
+
+    /// Marks the time during which the agent uses the real mouse or
+    /// keyboard. What the user's hand did before does not count against it.
+    pub fn borrow(&self, on: bool) {
+        let mut seen = lock(&self.seen);
+        seen.borrowing = on;
+        seen.moved = 0.0;
+        seen.moving_since = None;
+    }
+
+    /// How long the user's mouse and keyboard have been still.
+    pub fn quiet_for(&self, now: Instant) -> Duration {
+        lock(&self.seen)
+            .last_input
+            .map_or(Duration::MAX, |last| now.saturating_duration_since(last))
     }
 
     /// While a question is open the user needs the mouse to answer it.
@@ -51,6 +79,8 @@ impl Guard {
     /// runs inside the system's input processing.
     pub fn physical(&self, event: Physical, now: Instant) {
         let mut seen = lock(&self.seen);
+        seen.last_input = Some(now);
+        let counts = !self.alongside || seen.borrowing;
         let mouse_ignored =
             seen.question_open || seen.ignore_mouse_until.is_some_and(|until| now < until);
         let takeover = match event {
@@ -87,7 +117,7 @@ impl Guard {
             }
         };
         drop(seen);
-        if takeover && self.control.is_engaged() {
+        if takeover && counts && self.control.is_engaged() {
             let by = match event {
                 Physical::Key { .. } => "key",
                 Physical::Button => "mouse button or wheel",
@@ -118,7 +148,7 @@ mod tests {
 
     fn setup() -> (Arc<Control>, Guard) {
         let control = Control::new(|_, _| {});
-        let guard = Guard::new(Arc::clone(&control), 10);
+        let guard = Guard::new(Arc::clone(&control), 10, false);
         (control, guard)
     }
 
@@ -200,5 +230,57 @@ mod tests {
             guard.physical(event, after(ms));
         }
         assert_eq!(session.state(), SessionState::StoppedByUser);
+    }
+
+    #[test]
+    fn alongside_the_user_only_borrowed_input_is_taken_back() {
+        let control = Control::new(|_, _| {});
+        let guard = Guard::new(Arc::clone(&control), 10, true);
+        let session = control.connect();
+        let _in_use = session.acquire().unwrap();
+        let start = Instant::now();
+        let key = Physical::Key {
+            escape: false,
+            down: true,
+        };
+        // The user works on, and the agent with its own pointer too.
+        guard.physical(key, start);
+        guard.physical(Physical::Move { distance: 500.0 }, start);
+        guard.physical(Physical::Button, start);
+        assert_eq!(control.overview().mode, Mode::Active);
+        assert_eq!(
+            guard.quiet_for(start + Duration::from_millis(40)),
+            Duration::from_millis(40)
+        );
+
+        // While the agent has the real mouse, the same input takes it back.
+        guard.borrow(true);
+        guard.physical(
+            Physical::Move { distance: 5.0 },
+            start + Duration::from_secs(1),
+        );
+        assert_eq!(
+            control.overview().mode,
+            Mode::Active,
+            "earlier movement counted"
+        );
+        guard.physical(
+            Physical::Move { distance: 8.0 },
+            start + Duration::from_secs(1),
+        );
+        assert_eq!(control.overview().mode, Mode::Paused);
+        guard.borrow(false);
+
+        // Double Esc stops it at any time.
+        control.resume();
+        let escape = |down, ms| {
+            let at = start + Duration::from_secs(2) + Duration::from_millis(ms);
+            guard.physical(Physical::Key { escape: true, down }, at);
+        };
+        escape(true, 0);
+        escape(false, 50);
+        assert_eq!(control.overview().mode, Mode::Active);
+        escape(true, 100);
+        assert!(control.overview().stopped);
     }
 }

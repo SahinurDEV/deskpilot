@@ -233,6 +233,19 @@ impl Tree {
                 )
                 .and_then(|p| p.Select())
             })
+            // SAFETY: see above.
+            .or_else(|_| unsafe {
+                e.GetCurrentPatternAs::<IUIAutomationExpandCollapsePattern>(
+                    UIA_ExpandCollapsePatternId,
+                )
+                .and_then(|p| {
+                    if p.CurrentExpandCollapseState()? == ExpandCollapseState_Collapsed {
+                        p.Expand()
+                    } else {
+                        p.Collapse()
+                    }
+                })
+            })
             .is_ok()
     }
 

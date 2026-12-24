@@ -226,14 +226,16 @@ async fn wait_for_press(window: &TestWindow) {
 #[tokio::test]
 async fn taking_over_in_the_middle_of_a_drag_releases_the_button() {
     let scene = Scene::new("takeover").await;
-    // A drag that is left alone arrives and lets go.
+    // A drag that is left alone lets go at the end, and the user's mouse is
+    // put back where it was.
     let (drag, end) = long_drag(&scene);
+    let before = WindowsDesktop.cursor().unwrap();
     let reply = scene.act(drag.clone()).await;
     assert!(!reply.is_error, "{}", reply.text);
-    let arrived = WindowsDesktop.cursor().unwrap();
+    let after = WindowsDesktop.cursor().unwrap();
     assert!(
-        (arrived.x - end.x).abs() <= 2 && (arrived.y - end.y).abs() <= 2,
-        "{arrived:?}"
+        (after.x - before.x).abs() <= 2 && (after.y - before.y).abs() <= 2,
+        "{before:?} {after:?}"
     );
     let events = scene.window.events();
     assert_eq!((events.pressed, events.released), (1, 1));

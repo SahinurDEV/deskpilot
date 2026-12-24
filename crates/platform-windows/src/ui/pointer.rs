@@ -1,7 +1,7 @@
 //! The agent's own mouse pointer: a picture that travels with the real one
 //! while the agent is in control, so that everyone sees who is moving it.
 
-use super::draw::{TEAL, rgb};
+use super::draw::{AMBER, TEAL, rgb};
 use crate::desktop::hwnd;
 use windows::Win32::Foundation::{COLORREF, POINT, SIZE};
 use windows::Win32::Graphics::Gdi::{
@@ -22,7 +22,9 @@ const SHAPE: [(f64, f64); 7] = [
 ];
 /// Room around the shape for its shadow, at 100 % scale.
 const MARGIN: f64 = 9.0;
-const SIZE_AT_100: f64 = 58.0;
+const SIZE_AT_100: f64 = 62.0;
+const BADGE: (f64, f64) = (30.0, 40.0);
+const BADGE_RADIUS: f64 = 6.5;
 const LIGHT: COLORREF = rgb(94, 226, 204);
 const WHITE: COLORREF = rgb(255, 255, 255);
 const SHADOW: COLORREF = rgb(8, 16, 28);
@@ -51,6 +53,16 @@ fn sample(p: (f64, f64)) -> (COLORREF, f64) {
     let edge = edges()
         .map(|(a, b)| distance_to_segment(p, a, b))
         .fold(f64::MAX, f64::min);
+    // A small amber light at the tail sets it apart from every system pointer.
+    let light = (p.0 - BADGE.0).hypot(p.1 - BADGE.1);
+    if light < BADGE_RADIUS {
+        let color = if light < BADGE_RADIUS - 1.6 {
+            AMBER
+        } else {
+            WHITE
+        };
+        return (color, 1.0);
+    }
     match (inside, edge) {
         (true, d) if d < 1.7 => (WHITE, 1.0),
         // Lighter towards the tip.

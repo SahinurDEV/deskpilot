@@ -97,12 +97,13 @@ static MODEL: Mutex<Model> = Mutex::new(Model {
     hide_from_capture: true,
 });
 static ANSWERED: Condvar = Condvar::new();
-/// Where to report mouse movement while the agent's pointer shows; 0 while
-/// it does not. Read by the input hook, which must never wait for a lock.
+/// The window to tell where the agent's pointer goes; 0 while the pointer
+/// does not show. Kept apart from the model so that an animation frame
+/// costs one message and no lock.
 static POINTER_FOLLOWS: AtomicIsize = AtomicIsize::new(0);
 
-/// From the input hook: the mouse is now here, moved by anyone.
-pub(crate) fn pointer_moved(at: Point) {
+/// Shows the agent's pointer at a place, if it is showing at all.
+fn pointer_moved(at: Point) {
     let window = POINTER_FOLLOWS.load(Ordering::Relaxed);
     if window != 0 {
         // SAFETY: a plain notification; a full queue only skips a frame.
@@ -206,6 +207,10 @@ impl Ui for Panel {
 
     fn step(&self, text: &str) {
         self.change(|m| m.step = text.to_owned());
+    }
+
+    fn pointer(&self, at: Point) {
+        pointer_moved(at);
     }
 
     fn highlight(&self, area: Option<Rect>) {
@@ -612,7 +617,7 @@ fn register_panel_buttons(window: isize) {
 fn describe(light: Light) -> (&'static str, COLORREF) {
     match light {
         Light::Idle => ("Ready. No AI is in control.", GREY),
-        Light::Active => ("The AI is in control. Move the mouse to take over.", TEAL),
+        Light::Active => ("The AI is working. Esc twice or Stop ends it.", TEAL),
         Light::Paused => ("Paused. You are in control.", AMBER),
         Light::Stopped => ("Stopped. The AI cannot continue.", RED),
     }
