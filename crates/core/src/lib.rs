@@ -1,0 +1,11 @@
+//! Shared types, OS traits, configuration and the daemon protocol.
+#![forbid(unsafe_code)]
+
+pub mod config;
+pub mod error;
+pub mod geometry;
+pub mod platform;
+pub mod product;
+pub mod protocol;
+
+pub use error::{Error, Result};
