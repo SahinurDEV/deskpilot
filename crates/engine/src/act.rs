@@ -295,6 +295,31 @@ impl Run<'_> {
         }
     }
 
+    /// Moves the pointer to a place the way a hand would: quick in the
+    /// middle, gentle at both ends. Stops at once if the user takes over.
+    fn glide(&self, to: Point) -> Result<(), String> {
+        const FRAME: Duration = Duration::from_millis(8);
+        let hands = self.hands;
+        let total = Duration::from_millis(hands.observer.config.motion.cursor_ms.min(2000));
+        let Ok(from) = hands.observer.desktop.cursor() else {
+            return self.send(&[Input::Move(to)]);
+        };
+        let (dx, dy) = (f64::from(to.x - from.x), f64::from(to.y - from.y));
+        // Short hops need less time.
+        let share = (dx.hypot(dy) / 600.0).clamp(0.35, 1.0);
+        let frames = (total.as_secs_f64() * share / FRAME.as_secs_f64()) as u32;
+        for frame in 1..frames {
+            let t = f64::from(frame) / f64::from(frames);
+            let eased = t * t * (3.0 - 2.0 * t);
+            self.send(&[Input::Move(Point {
+                x: from.x + (dx * eased).round() as i32,
+                y: from.y + (dy * eased).round() as i32,
+            })])?;
+            std::thread::sleep(FRAME);
+        }
+        self.send(&[Input::Move(to)])
+    }
+
     fn step(&self, step: &Step) -> StepResult {
         match step.action {
             Do::Click | Do::DoubleClick | Do::RightClick | Do::Hover => self.click(step),
@@ -513,6 +538,9 @@ impl Run<'_> {
             Do::RightClick => (MouseButton::Right, 1),
             _ => (MouseButton::Left, 1),
         };
+        self.glide(aim.point)?;
+        // The move is repeated with the press, so that nothing can come
+        // between arriving and clicking.
         let mut events = vec![Input::Move(aim.point)];
         for _ in 0..times {
             events.extend([Input::Button(button, true), Input::Button(button, false)]);
@@ -570,6 +598,7 @@ impl Run<'_> {
             (None, None) => (3.0, 0.0),
             (down, right) => (down.unwrap_or(0.0), right.unwrap_or(0.0)),
         };
+        self.glide(point)?;
         self.send(&[Input::Move(point), Input::Scroll { down, right }])?;
         Ok(Outcome::Done)
     }
@@ -616,17 +645,27 @@ impl Run<'_> {
         if self.approve(&action, &window, &what)? && self.active_window()?.id != window.id {
             return Err("the active window changed while waiting for approval".into());
         }
-        let events: Vec<Input> = text
+        let strokes: Vec<Vec<Input>> = text
             .chars()
-            .flat_map(|c| match c {
+            .map(|c| match c {
                 '\n' => vec![Input::Key(Key::Enter, true), Input::Key(Key::Enter, false)],
                 '\t' => vec![Input::Key(Key::Tab, true), Input::Key(Key::Tab, false)],
                 c => vec![Input::Text(c)],
             })
             .collect();
-        // In parts, so that taking over stops it mid-text.
-        for part in events.chunks(40) {
-            self.send(part)?;
+        // Character by character, as a person types, but never slower than
+        // the limit for the whole text. Taking over stops it mid-word.
+        let motion = &self.hands.observer.config.motion;
+        let pause = motion
+            .key_delay_ms
+            .min(motion.typing_max_ms / strokes.len().max(1) as u64);
+        // Without a pause, sending one by one would only cost time.
+        let together = if pause == 0 { 40 } else { 1 };
+        for part in strokes.chunks(together) {
+            self.send(&part.concat())?;
+            if pause > 0 {
+                std::thread::sleep(Duration::from_millis(pause));
+            }
         }
         info!(target: "actions", chars = text.chars().count(), "typed");
         Ok(Outcome::Done)

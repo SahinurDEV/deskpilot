@@ -45,6 +45,7 @@ pub struct Config {
     pub privacy: PrivacyConfig,
     pub safety: SafetyConfig,
     pub panel: PanelConfig,
+    pub motion: MotionConfig,
     pub log: LogConfig,
 }
 
@@ -131,6 +132,28 @@ impl Default for PanelConfig {
     fn default() -> Self {
         Self {
             shortcut: "ctrl+alt+d".into(),
+        }
+    }
+}
+
+/// How the agent's mouse and typing look to someone watching.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct MotionConfig {
+    /// Time the pointer takes to glide to a target. 0 jumps there.
+    pub cursor_ms: u64,
+    /// Pause after each typed character. 0 types everything at once.
+    pub key_delay_ms: u64,
+    /// However long the text, typing it takes no longer than this.
+    pub typing_max_ms: u64,
+}
+
+impl Default for MotionConfig {
+    fn default() -> Self {
+        Self {
+            cursor_ms: 220,
+            key_delay_ms: 18,
+            typing_max_ms: 4000,
         }
     }
 }
@@ -245,6 +268,11 @@ impl Config {
 # image_long_edge = 1280
 # image_quality = 75
 # max_elements = 250
+
+[motion]
+# cursor_ms = 220           # time the pointer glides to a target; 0 = jump
+# key_delay_ms = 18         # pause after each typed character; 0 = at once
+# typing_max_ms = 4000      # long texts speed up to finish within this time
 
 [panel]
 # shortcut = \"ctrl+alt+d\"

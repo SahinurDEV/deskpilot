@@ -5,6 +5,7 @@
 //! calling Windows, because many calls re-enter the window procedure.
 
 mod draw;
+mod pointer;
 
 use crate::desktop::hwnd;
 use crate::physical::{self, WM_CLICKED};
@@ -14,6 +15,7 @@ use dp_core::keys::{Chord, Key};
 use dp_core::platform::{Light, Shape, Ui, UserAction};
 use dp_core::{Error, Result, product};
 use draw::*;
+use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -30,6 +32,7 @@ use windows::core::{HSTRING, PCWSTR, w};
 
 const WM_REFRESH: u32 = WM_APP + 2;
 const WM_TRAY: u32 = WM_APP + 3;
+const WM_POINTER: u32 = WM_APP + 4;
 const HOTKEY_PANEL: i32 = 1;
 const TIMER_EXPIRE: usize = 1;
 
@@ -71,6 +74,7 @@ struct Windows {
     edit: isize,
     question: isize,
     overlay: isize,
+    pointer: isize,
 }
 
 static MODEL: Mutex<Model> = Mutex::new(Model {
@@ -87,11 +91,48 @@ static MODEL: Mutex<Model> = Mutex::new(Model {
         edit: 0,
         question: 0,
         overlay: 0,
+        pointer: 0,
     },
     actions: None,
     hide_from_capture: true,
 });
 static ANSWERED: Condvar = Condvar::new();
+/// Where to report mouse movement while the agent's pointer shows; 0 while
+/// it does not. Read by the input hook, which must never wait for a lock.
+static POINTER_FOLLOWS: AtomicIsize = AtomicIsize::new(0);
+
+/// From the input hook: the mouse is now here, moved by anyone.
+pub(crate) fn pointer_moved(at: Point) {
+    let window = POINTER_FOLLOWS.load(Ordering::Relaxed);
+    if window != 0 {
+        // SAFETY: a plain notification; a full queue only skips a frame.
+        let _ = unsafe {
+            PostMessageW(
+                Some(hwnd(window)),
+                WM_POINTER,
+                WPARAM(at.x as usize),
+                LPARAM(at.y as isize),
+            )
+        };
+    }
+}
+
+fn move_pointer(window: isize, at: Point, show: bool) {
+    let tip = pointer::hotspot(current_monitor().1);
+    let flags = SWP_NOSIZE | SWP_NOACTIVATE | if show { SWP_SHOWWINDOW } else { SWP_NOREDRAW };
+    // SAFETY: the window belongs to this thread; failure leaves it in place.
+    let _ = unsafe {
+        SetWindowPos(
+            hwnd(window),
+            Some(HWND_TOPMOST),
+            at.x - tip,
+            at.y - tip,
+            0,
+            0,
+            flags,
+        )
+    };
+}
 
 fn model() -> MutexGuard<'static, Model> {
     MODEL.lock().unwrap_or_else(PoisonError::into_inner)
@@ -253,6 +294,8 @@ fn create_windows() -> Result<()> {
         let panel = create(WINDOW_EX_STYLE(0))?;
         let question = create(WS_EX_NOACTIVATE)?;
         let overlay = create(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE)?;
+        let pointer = create(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE)?;
+        pointer::apply(pointer.0 as isize, current_monitor().1);
         SetLayeredWindowAttributes(overlay, CLEAR, 0, LWA_COLORKEY)
             .map_err(os_error("SetLayeredWindowAttributes"))?;
         let edit = CreateWindowExW(
@@ -272,7 +315,7 @@ fn create_windows() -> Result<()> {
         .map_err(os_error("CreateWindowExW"))?;
         let hidden = model().hide_from_capture;
         if hidden {
-            for window in [panel, question, overlay] {
+            for window in [panel, question, overlay, pointer] {
                 SetWindowDisplayAffinity(window, WDA_EXCLUDEFROMCAPTURE)
                     .map_err(os_error("SetWindowDisplayAffinity"))?;
             }
@@ -282,6 +325,7 @@ fn create_windows() -> Result<()> {
             edit: edit.0 as isize,
             question: question.0 as isize,
             overlay: overlay.0 as isize,
+            pointer: pointer.0 as isize,
         };
     }
     tray(NIM_ADD);
@@ -426,7 +470,7 @@ fn is_visible(window: isize) -> bool {
 
 /// Brings every window in line with the model.
 fn refresh() {
-    let (windows, panel_open, question, overlay_needed, expire) = {
+    let (windows, panel_open, question, overlay_needed, expire, active) = {
         let mut m = model();
         if m.shapes_expire.is_some_and(|at| at <= Instant::now()) {
             m.shapes.clear();
@@ -434,8 +478,24 @@ fn refresh() {
         }
         let overlay = m.light == Light::Active || m.highlight.is_some() || !m.shapes.is_empty();
         let question = m.question.clone();
-        (m.windows, m.panel_open, question, overlay, m.shapes_expire)
+        let active = m.light == Light::Active;
+        (
+            m.windows,
+            m.panel_open,
+            question,
+            overlay,
+            m.shapes_expire,
+            active,
+        )
     };
+    if active {
+        if POINTER_FOLLOWS.swap(windows.panel, Ordering::Relaxed) == 0 {
+            move_pointer(windows.pointer, cursor(), true);
+        }
+    } else if POINTER_FOLLOWS.swap(0, Ordering::Relaxed) != 0 {
+        // SAFETY: the window belongs to this thread.
+        let _ = unsafe { ShowWindow(hwnd(windows.pointer), SW_HIDE) };
+    }
     let (monitor, scale) = current_monitor();
 
     if let Some(at) = expire {
@@ -901,6 +961,16 @@ unsafe extern "system" fn procedure(
         WM_CLICKED => {
             for id in physical::take_clicks(window.0 as isize) {
                 pressed(id);
+            }
+            LRESULT(0)
+        }
+        WM_POINTER => {
+            if POINTER_FOLLOWS.load(Ordering::Relaxed) != 0 {
+                let at = Point {
+                    x: wparam.0 as i32,
+                    y: lparam.0 as i32,
+                };
+                move_pointer(windows.pointer, at, false);
             }
             LRESULT(0)
         }
