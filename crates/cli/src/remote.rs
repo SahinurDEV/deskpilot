@@ -69,14 +69,24 @@ fn address_in(line: &str) -> Option<&str> {
 /// Starts a tunnel to the local port and waits for its public address.
 fn open_tunnel(program: &PathBuf, port: u16) -> anyhow::Result<(Tunnel, String)> {
     let target = format!("http://127.0.0.1:{port}");
-    let mut child = Command::new(program)
-        .args(["tunnel", "--no-autoupdate", "--url", &target])
+    let mut command = Command::new(program);
+    command.args(["tunnel", "--no-autoupdate", "--url", &target]);
+    start(command, |line| address_in(line).map(str::to_owned))
+}
+
+/// Starts the tunnel program and waits for the line in which `ready` finds
+/// what it looks for.
+fn start(
+    mut command: Command,
+    ready: impl Fn(&str) -> Option<String> + Send + 'static,
+) -> anyhow::Result<(Tunnel, String)> {
+    let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .creation_flags(CREATE_NO_WINDOW)
         .spawn()
-        .with_context(|| format!("cannot start {}", program.display()))?;
+        .context("cannot start the tunnel program")?;
     // Without this a tunnel could outlive us and lead to whatever program
     // uses the port next.
     let leash = process::leash(&child)
@@ -92,8 +102,8 @@ fn open_tunnel(program: &PathBuf, port: u16) -> anyhow::Result<(Tunnel, String)>
         let mut last = Vec::new();
         for line in BufReader::new(output).lines().map_while(Result::ok) {
             tracing::debug!(target: "tunnel", "{line}");
-            if let Some(address) = address_in(&line) {
-                let _ = found.send(Ok(address.to_owned()));
+            if let Some(address) = ready(&line) {
+                let _ = found.send(Ok(address));
             }
             last.push(line);
             if last.len() > 6 {
@@ -109,8 +119,32 @@ fn open_tunnel(program: &PathBuf, port: u16) -> anyhow::Result<(Tunnel, String)>
             let _ = tunnel.child.wait();
             bail!("the tunnel program stopped:\n{output}")
         }
-        Err(_) => bail!("the tunnel program gave no address in {TUNNEL_START:?}"),
+        Err(_) => bail!("the tunnel program did not connect in {TUNNEL_START:?}"),
     }
+}
+
+/// Runs the user's own named tunnel to the local port, and waits until it is
+/// connected.
+fn run_tunnel(program: &PathBuf, name: &str, port: u16, paths: &Paths) -> anyhow::Result<Tunnel> {
+    // A settings file of its own: the usual one may belong to another tunnel
+    // of the user and would send that tunnel's requests here.
+    let file = paths.log_dir.with_file_name("cloudflared.yml");
+    if let Some(dir) = file.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    std::fs::write(&file, "no-autoupdate: true\n")
+        .with_context(|| format!("cannot write {}", file.display()))?;
+    let target = format!("http://127.0.0.1:{port}");
+    let mut command = Command::new(program);
+    command
+        .args(["tunnel", "--config"])
+        .arg(&file)
+        .args(["run", "--url", &target, "--", name]);
+    let ready = |line: &str| {
+        line.contains("Registered tunnel connection")
+            .then(String::new)
+    };
+    start(command, ready).map(|(tunnel, _)| tunnel)
 }
 
 /// Puts the pairing question on this PC's screen, through the daemon.
@@ -175,8 +209,19 @@ pub async fn run(
     say: fn(&str),
 ) -> anyhow::Result<String> {
     let listener = listen(config.port).await?;
+    // What is given here goes before the settings, and then the tunnel is the
+    // user's business too.
+    let named = url.is_none() && !config.tunnel.is_empty();
+    let url = url.or_else(|| Some(config.url.clone()).filter(|url| !url.is_empty()));
     let own_tunnel = url.is_none();
     let (_tunnel, url) = match url {
+        Some(url) if named => {
+            let program = find_tunnel()
+                .context("cloudflared is not installed (winget install Cloudflare.cloudflared)")?;
+            say("Connecting your tunnel with cloudflared ...");
+            let tunnel = run_tunnel(&program, &config.tunnel, config.port, paths)?;
+            (Some(tunnel), url.trim_end_matches('/').to_owned())
+        }
         Some(url) => (None, url.trim_end_matches('/').to_owned()),
         None => {
             let Some(program) = find_tunnel() else {

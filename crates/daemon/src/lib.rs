@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 pub mod client;
+mod remote_switch;
 mod runner;
 pub mod safety;
 pub mod server;

@@ -88,6 +88,8 @@ struct Daemon {
     instructions: Instructions,
     /// Starts the user's AI program for text that no AI is waiting for.
     runner: Arc<crate::runner::Runner>,
+    /// Remote access, turned on from the tray menu.
+    reach: Arc<crate::remote_switch::Switch>,
     started: Instant,
     shutdown: watch::Sender<bool>,
     /// Sessions that serve an AI client over the internet.
@@ -165,6 +167,7 @@ pub async fn run(pipe_name: String, config: Config, paths: Paths) -> dp_core::Re
         config.panel.runner == "claude",
         Box::new(move || control.stops()),
     );
+    let reach = crate::remote_switch::Switch::new(Arc::clone(&ui), Arc::new(WindowsDesktop));
     let daemon = Arc::new(Daemon {
         hands: Hands {
             observer: Observer::new(
@@ -183,6 +186,7 @@ pub async fn run(pipe_name: String, config: Config, paths: Paths) -> dp_core::Re
         },
         instructions: Instructions::default(),
         runner,
+        reach,
         started: Instant::now(),
         shutdown,
         remote,
@@ -308,6 +312,7 @@ impl Daemon {
                 };
                 self.remote.ui.notice(&title, &text);
             }
+            UserAction::Remote => self.reach.toggle(),
             UserAction::Quit => {
                 control.stop_all();
                 self.shutdown.send_replace(true);
@@ -565,6 +570,7 @@ fn kind(action: &UserAction) -> &'static str {
         UserAction::Resume => "resume",
         UserAction::Stop => "stop",
         UserAction::Settings => "settings",
+        UserAction::Remote => "remote",
         UserAction::Quit => "quit",
         UserAction::Instruct(_) => "instruct",
         UserAction::Connect(_) => "connect",

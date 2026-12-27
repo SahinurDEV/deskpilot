@@ -61,6 +61,7 @@ const ID_OPEN: u32 = 12;
 /// The first of the tray menu's entries for AI apps, in the order of
 /// `ClientApp::ALL`.
 const ID_CONNECT: u32 = 100;
+const ID_REMOTE: u32 = 13;
 /// The bar floats this far below the top edge of the screen.
 const BAR_TOP: i32 = 16;
 /// The small bar keeps closer to the edge, out of the way of what is there.
@@ -107,6 +108,8 @@ struct Model {
     pill: bool,
     /// The cursor is in the field.
     typing: bool,
+    /// Remote access is turned on.
+    reachable: bool,
     /// What the user's AI program is doing before it touches the screen.
     busy: Option<String>,
     /// An AI client is connected over the internet.
@@ -163,6 +166,7 @@ static MODEL: Mutex<Model> = Mutex::new(Model {
     voice: None,
     pill: true,
     typing: false,
+    reachable: false,
     busy: None,
     remote: false,
     notice: None,
@@ -283,6 +287,10 @@ impl Ui for Panel {
 
     fn step(&self, text: &str) {
         self.change(|m| m.step = text.to_owned());
+    }
+
+    fn reachable(&self, on: bool) {
+        self.change(|m| m.reachable = on);
     }
 
     fn remote(&self, on: bool) {
@@ -528,6 +536,7 @@ fn pressed(id: u32) {
         ID_STOP => send(UserAction::Stop),
         ID_START => send(UserAction::Start),
         ID_SETTINGS => send(UserAction::Settings),
+        ID_REMOTE => send(UserAction::Remote),
         ID_QUIT => send(UserAction::Quit),
         id if id >= ID_CONNECT => {
             if let Some(app) = ClientApp::ALL.get((id - ID_CONNECT) as usize) {
@@ -1550,7 +1559,10 @@ fn balloon(title: &str, text: &str) {
 }
 
 fn tray_menu(window: HWND) {
-    let light = model().light;
+    let (light, reachable) = {
+        let m = model();
+        (m.light, m.reachable)
+    };
     // SAFETY: the menu is created, shown and destroyed here, on the thread
     // that owns the window.
     let chosen = unsafe {
@@ -1589,6 +1601,9 @@ fn tray_menu(window: HWND) {
             // The submenu is destroyed with its parent.
             let _ = AppendMenuW(menu, MF_POPUP, apps.0 as usize, w!("Connect an AI app"));
         }
+        let tick = if reachable { MF_CHECKED } else { MF_UNCHECKED };
+        let label = w!("Use from Claude chat (remote access)");
+        let _ = AppendMenuW(menu, MF_STRING | tick, ID_REMOTE as usize, label);
         for (id, label) in [(ID_SETTINGS, w!("Settings")), (ID_QUIT, w!("Quit"))] {
             let _ = AppendMenuW(menu, MF_STRING, id as usize, label);
         }

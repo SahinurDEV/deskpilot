@@ -68,6 +68,13 @@ pub struct RemoteConfig {
     pub token_days: u64,
     /// New clients can pair only this long after `deskpilot remote` starts.
     pub pair_minutes: u64,
+    /// The public address that always leads to this PC. Empty: a quick
+    /// tunnel with a new address at every start.
+    pub url: String,
+    /// The name or id of the cloudflared tunnel behind `url`, which is then
+    /// started and ended together with remote access. Empty: the user runs
+    /// the tunnel.
+    pub tunnel: String,
 }
 
 impl Default for RemoteConfig {
@@ -80,6 +87,8 @@ impl Default for RemoteConfig {
             ],
             token_days: 30,
             pair_minutes: 15,
+            url: String::new(),
+            tunnel: String::new(),
         }
     }
 }
@@ -400,6 +409,8 @@ impl Config {
 # port = 47821              # local port the tunnel forwards to
 # token_days = 30           # a paired AI client that stays away this long pairs again
 # pair_minutes = 15         # new clients can pair only this long after the start
+# url = \"https://pc.example.com\"   # an address of your own that stays; see docs/REMOTE.md
+# tunnel = \"deskpilot\"      # the cloudflared tunnel behind it, started and ended for you
 
 [daemon]
 # idle_exit_secs = 600      # exit after this long without connections; 0 = never

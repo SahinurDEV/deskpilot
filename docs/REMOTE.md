@@ -30,6 +30,11 @@ It prints an address like `https://four-random-words.trycloudflare.com/mcp`
 and stays open. The bar at the top of the screen shows an amber dot and says
 **Remote on**.
 
+Without a terminal: right-click the DeskPilot icon in the tray and choose
+**Use from Claude chat (remote access)**. It turns remote access on, copies
+the address and opens Claude's connector page. The same entry, now with a
+tick, turns it off.
+
 ## Pair your AI app (once per address)
 
 1. In Claude open **Settings > Connectors > Add custom connector**, give it a
@@ -64,7 +69,24 @@ added again. For an address that stays, run a tunnel of your own to
 deskpilot remote --url https://pc.your-domain.example
 ```
 
-That works with a named Cloudflare tunnel on a domain of yours, Tailscale
+To have it every time, put it into the settings. With `tunnel`, DeskPilot also
+starts and ends that cloudflared tunnel for you:
+
+```toml
+[remote]
+url = "https://pc.your-domain.example"
+tunnel = "deskpilot"
+```
+
+A tunnel for this is made once, with a domain whose DNS is at Cloudflare:
+
+```powershell
+cloudflared tunnel login
+cloudflared tunnel create deskpilot
+cloudflared tunnel route dns deskpilot pc.your-domain.example
+```
+
+`--url` works with a named Cloudflare tunnel on a domain of yours, Tailscale
 Funnel, ngrok with a fixed domain, or any reverse proxy that ends HTTPS and
 passes the `Host` header on unchanged.
 

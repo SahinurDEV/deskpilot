@@ -166,6 +166,8 @@ pub enum UserAction {
     Resume,
     Stop,
     Settings,
+    /// Turn remote access on, or off if it is on.
+    Remote,
     Quit,
     /// Text for the agent, which may also continue.
     Instruct(String),
@@ -208,6 +210,8 @@ pub trait Ui: Send + Sync {
     fn confirm(&self, question: &str, timeout: Duration, cancelled: &dyn Fn() -> bool) -> bool;
     /// Some AI client is connected over the internet.
     fn remote(&self, _on: bool) {}
+    /// Remote access is turned on, whether or not anyone is connected.
+    fn reachable(&self, _on: bool) {}
     /// The user's own AI program is getting ready for what they wrote;
     /// `None` when it is done.
     fn busy(&self, _what: Option<&str>) {}
