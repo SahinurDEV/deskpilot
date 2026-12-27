@@ -102,7 +102,7 @@ export default function Home() {
                 </span>
               </div>
             </div>
-            <p>Click the bar and type, or press Ctrl+Alt+V and say it. When you pause, it is sent to the AI.</p>
+            <p>Click the bar and type, or press Ctrl+Alt+V and say it. If no AI is waiting, DeskPilot starts the Claude Code on your PC with it.</p>
           </Card>
           <Card title="See every step">
             <div className="demo sky">

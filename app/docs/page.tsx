@@ -39,18 +39,18 @@ export default function Docs() {
           <Rows
             rows={[
               ["The bar", "A rounded capsule floating at the top of the screen. Small and saying Ready while nothing goes on; dark with the current step and a round Stop button while the AI works."],
-              ["The field", "Click the bar or press Ctrl+Alt+D and it opens for typing. Enter sends your words to the AI as the next instruction. Esc closes it."],
+              ["The field", "Click the bar or press Ctrl+Alt+D and it opens for typing. Enter sends your words to the AI that is at work. If there is none, DeskPilot starts the Claude Code on this PC with them, on your own plan. Esc closes the field."],
               ["A blue border", "Around the screen while the AI is working."],
               ["A dark pointer with a white rim", "The AI's own pointer. Yours stays yours."],
               ["The approval card", "Drops under the bar before a risky step. Only your real click answers it."],
-              ["The tray icon", "Start, Pause, Stop, Connect an AI app, Settings, Quit."],
+              ["The tray icon", "Start, Pause, Stop, Connect an AI app, Use from Claude chat, Settings, Quit. The bar and the icon are there while DeskPilot runs: from when an AI app uses it until 10 minutes after the last one has gone."],
             ]}
           />
         </Card>
         <Card title="Speaking instead of typing">
           <p>
-            Press <b>Ctrl+Alt+V</b> or the microphone button in the bar and say what you want. When you pause for about two seconds it is sent.
-            First tell your AI app once: <i>use deskpilot and wait for my instructions</i>.
+            Press <b>Ctrl+Alt+V</b> or the microphone button in the bar and say what you want. When you pause for about two seconds it is sent,
+            in the same way as text that you type.
           </p>
           <p>
             DeskPilot listens through the speech recognition that is part of Windows. With <b>Settings &gt; Privacy &amp; security &gt; Speech &gt;
@@ -92,6 +92,7 @@ export default function Docs() {
               ["ask_before", "The kinds of step that ask first: delete, send, pay, run, system, terminal, unsaved, credentials, files, unsure."],
               ["pill", "The small bar while nothing goes on. Turn it off if it is in your way."],
               ["size", "How large the bar and the approval card are, in percent. 0 fits them to the screen."],
+              ["runner", "\"claude\": text in the bar starts Claude Code when no AI is waiting. \"off\": it waits for the next AI."],
               ["blocked_apps", "Apps the AI may neither see nor use. Password managers and banking apps are blocked by default."],
             ]}
           />
@@ -117,7 +118,7 @@ export default function Docs() {
               [<code key="b">deskpilot doctor</code>, "Checks this PC and prints a fix for each failure."],
               [<code key="c">deskpilot pause</code>, "Makes the AI wait. Only the Resume button lets it go on."],
               [<code key="d">deskpilot stop</code>, "Ends the AI's session. With --daemon it also closes DeskPilot."],
-              [<code key="e">deskpilot remote</code>, "Turns on remote access until you press Ctrl+C."],
+              [<code key="e">deskpilot remote</code>, "Turns on remote access until you press Ctrl+C. The tray menu does the same without a terminal."],
             ]}
           />
         </Card>

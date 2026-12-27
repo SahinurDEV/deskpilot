@@ -33,6 +33,8 @@ export default function Help() {
               ["needs_user", "Only you can do that part: a UAC prompt, the lock screen or a CAPTCHA. Do it, then ask the AI to go on."],
               ["A changed setting has no effect", "Run deskpilot stop --daemon, then restart the AI app."],
               ["The microphone opens a separate window", "Turn on Settings > Privacy & security > Speech > Online speech recognition in Windows. Then your words appear in the bar."],
+              ["There is no bar and no tray icon", "DeskPilot closes 10 minutes after the last AI app has gone. Use it from your AI app, or run deskpilot doctor, and it is back. idle_exit_secs = 0 under [daemon] keeps it running."],
+              ["Claude says it could not register or connect", "Remote access was off. Turn it on in the tray menu, wait for the message that it is on, and connect again."],
               ["The bar is too large or too small", "Set size under [panel] in the settings, in percent."],
               ["Text lands in the wrong window", "Typing goes to the window in front. Do not switch windows while the AI types."],
               ["The remote address stopped working", "A quick tunnel gets a new address at every start. Add the new one, or use a domain of your own."],

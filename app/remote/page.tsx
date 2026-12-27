@@ -22,17 +22,22 @@ export default function Remote() {
         lead="Turn on remote access and DeskPilot becomes a connector for the Claude app on your phone, or claude.ai in any browser."
       />
       <div className="doc">
-        <Card title="One command">
-          <Cmd>deskpilot remote</Cmd>
+        <Card title="One click in the tray">
           <p>
-            Off unless you run this command. It needs <code>cloudflared</code>, a free tunnel program:
+            Remote access needs <code>cloudflared</code>, a free tunnel program. Install it once:
           </p>
           <Cmd>winget install Cloudflare.cloudflared</Cmd>
+          <p>
+            Then right-click the DeskPilot icon in the tray and choose <b>Use from Claude chat (remote access)</b>. The same entry, now with a
+            tick, turns it off. You need no domain and no Cloudflare account.
+          </p>
+          <p>In a terminal, this does the same:</p>
+          <Cmd>deskpilot remote</Cmd>
           <p>Each person runs it on their own PC and gets their own address. Nothing passes through a server of this project.</p>
         </Card>
         <Card title="Pair once, with a click on the PC">
-          <Step n={1} title="Start it">
-            <p>Run deskpilot remote. It prints an address that ends in /mcp. The bar shows an amber dot: Remote on.</p>
+          <Step n={1} title="Turn it on">
+            <p>Wait for the message that remote access is on. The address, which ends in /mcp, is copied and Claude&apos;s connector page opens.</p>
           </Step>
           <Step n={2} title="Add the address">
             <p>In Claude: Settings, Connectors, Add custom connector. Paste the address, then press Connect.</p>
@@ -43,11 +48,14 @@ export default function Remote() {
         </Card>
         <Card title="An address that stays">
           <p>
-            The quick way gives a new address at every start. With a domain whose DNS is at Cloudflare (the free plan is enough), add a public
-            hostname to a tunnel that points to <code>http://127.0.0.1:47821</code>, then run:
+            The quick way gives a new address at every start, and the connector has to be added again. With a domain whose DNS is at Cloudflare
+            (the free plan is enough) you pair only once. Make a tunnel, with your own address:
           </p>
-          <Cmd>deskpilot remote --url https://pc.your-domain.example</Cmd>
-          <p>No server or VPS is needed, and you pair only once.</p>
+          <Cmd>cloudflared tunnel login</Cmd>
+          <Cmd>cloudflared tunnel create deskpilot</Cmd>
+          <Cmd>cloudflared tunnel route dns deskpilot pc.your-domain.example</Cmd>
+          <p>Then put it into the settings (tray icon, Settings). DeskPilot starts and ends the tunnel for you:</p>
+          <pre>{'[remote]\nurl = "https://pc.your-domain.example"\ntunnel = "deskpilot"'}</pre>
         </Card>
         <Card title="What changes when you are away">
           <Rows
@@ -65,7 +73,7 @@ export default function Remote() {
           </p>
         </Card>
         <Card title="To turn it off">
-          <p>Press Ctrl+C in that terminal. To make every app pair again, run:</p>
+          <p>Choose the tray entry again, or press Ctrl+C in the terminal that runs it. To make every app pair again, run:</p>
           <Cmd>deskpilot remote --forget</Cmd>
         </Card>
       </div>

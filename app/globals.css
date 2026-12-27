@@ -258,3 +258,14 @@ pre { background: var(--ink); color: #dfe6f3; padding: 18px 20px; border-radius:
   * { animation: none !important; transition: none !important; }
   html { scroll-behavior: auto; }
 }
+
+/* Long paths and commands in tables break instead of widening the page. */
+@media (max-width: 720px) {
+  .rows td,
+  .rows td code {
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+}
+
+h2, h3 { overflow-wrap: anywhere; }

@@ -3,7 +3,7 @@ export const REPO = "https://github.com/SahinurDEV/deskpilot";
 export const ZIP = `${REPO}/releases/latest/download/deskpilot-windows-x64.zip`;
 export const ONE_LINE =
   "irm https://raw.githubusercontent.com/SahinurDEV/deskpilot/main/scripts/get.ps1 | iex";
-export const VERSION = "0.4.3";
+export const VERSION = "0.5.0";
 export const CURSOR =
   "cursor://anysphere.cursor-deeplink/mcp/install?name=deskpilot&config=eyJjb21tYW5kIjoiY21kIiwiYXJncyI6WyIvYyIsIiVMT0NBTEFQUERBVEElXFxQcm9ncmFtc1xcRGVza1BpbG90XFxkZXNrcGlsb3QuZXhlIiwibWNwIl19";
 

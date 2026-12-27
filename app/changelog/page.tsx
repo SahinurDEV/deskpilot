@@ -4,6 +4,12 @@ import { meta } from "@/lib/site";
 export const metadata = meta("/changelog/", "Changelog", "What is new in each DeskPilot version, and what comes next.");
 
 const VERSIONS: [string, string, string, string[]][] = [
+  ["0.5.0", "27 December 2026", "Write in the bar, use it from any chat", [
+    "Text in the bar starts the Claude Code on your PC when no AI is waiting for it. The answer comes as a notification.",
+    "Remote access is one entry in the tray menu: it copies the address and opens Claude's connector page.",
+    "An address of your own can be kept in the settings, and DeskPilot starts and ends its cloudflared tunnel.",
+    "Text typed fast into Notepad on Windows 11 and similar programs comes out right far more often.",
+  ]],
   ["0.4.3", "27 December 2026", "A new look", [
     "The pill and the panel are now one rounded bar floating at the top of the screen.",
     "The approval question is a dark card under the bar, with a countdown.",
