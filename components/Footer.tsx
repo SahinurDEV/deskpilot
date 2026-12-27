@@ -23,7 +23,7 @@ export function Footer() {
           <b>Help</b>
           <Link href="/docs/">Docs</Link>
           <Link href="/help/">Troubleshooting</Link>
-          <a href={`${REPO}/issues`}>Report a problem</a>
+          <Link href="/report/">Report a problem</Link>
         </nav>
         <nav aria-label="Project">
           <b>Project</b>

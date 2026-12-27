@@ -1,6 +1,7 @@
+import Link from "next/link";
 import { Card, PageHead, Rows } from "@/components/Bits";
 import { Cmd } from "@/components/Cmd";
-import { REPO, meta } from "@/lib/site";
+import { meta } from "@/lib/site";
 
 export const metadata = meta("/help/", "Help", "Fix common DeskPilot problems and find answers to common questions.");
 
@@ -56,11 +57,11 @@ export default function Help() {
           />
         </Card>
         <Card title="Still stuck?">
-          <p>Open an issue and paste what deskpilot doctor printed.</p>
+          <p>Tell us what happened. The form writes a tidy GitHub issue for you.</p>
           <p>
-            <a className="btn dark" href={`${REPO}/issues`}>
-              Open an issue
-            </a>
+            <Link className="btn dark" href="/report/">
+              Report a problem
+            </Link>
           </p>
         </Card>
       </div>

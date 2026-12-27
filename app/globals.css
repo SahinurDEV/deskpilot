@@ -269,3 +269,22 @@ pre { background: var(--ink); color: #dfe6f3; padding: 18px 20px; border-radius:
 }
 
 h2, h3 { overflow-wrap: anywhere; }
+
+/* ---- report ---- */
+.report { display: grid; gap: 20px; }
+.report fieldset { border: 0; margin: 0; padding: 0; }
+.report legend { padding: 0; margin-bottom: 8px; font-weight: 600; font-size: 15.5px; color: var(--ink); }
+.report label { display: grid; gap: 8px; font-weight: 600; font-size: 15.5px; color: var(--ink); min-width: 0; }
+.report i { font-style: normal; font-weight: 400; color: var(--muted); font-size: 14px; }
+.report input:not([type="radio"]), .report textarea, .report select { width: 100%; font: inherit; font-weight: 400; font-size: 16px; color: var(--text); background: var(--page); border: 1.5px solid var(--line); border-radius: 14px; padding: 12px 14px; }
+.report textarea { resize: vertical; line-height: 1.5; }
+.report .mono { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: 13.5px; }
+.report :is(input, textarea, select):focus-visible { outline: 3px solid rgba(47, 155, 255, 0.35); border-color: var(--sky); }
+.report .kinds { display: flex; gap: 10px; flex-wrap: wrap; }
+.report .kinds label { display: flex; align-items: center; gap: 9px; padding: 11px 18px; border-radius: 999px; border: 1.5px solid var(--line); cursor: pointer; }
+.report .kinds label:has(:checked) { border-color: var(--sky); background: var(--sky-pale); }
+.report .kinds input { accent-color: var(--sky); margin: 0; }
+.report .three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.report .btn { border: 0; cursor: pointer; justify-self: start; font-family: inherit; }
+.report .fail { color: #b3261e; margin: 0; }
+@media (max-width: 620px) { .report .three { grid-template-columns: 1fr; } }
