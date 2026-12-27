@@ -177,11 +177,16 @@ terminals, passwords) DeskPilot shows its own question. Only your real click
 answers it; no answer in 60 seconds means no. You choose which kinds are
 asked: see [Settings](#7-settings).
 
+**No bar and no tray icon?** DeskPilot starts when an AI app uses it and
+closes 10 minutes after the last one has gone. `deskpilot doctor` in a
+terminal starts it too. To keep it running once it has started, set
+`idle_exit_secs = 0` under `[daemon]` in the settings.
+
 ## 5. Speak instead of typing
 
 Press **`Ctrl+Alt+V`** or the bar's microphone button and say what you
-want. When you pause for about two seconds it is sent to the AI. First tell
-your AI app once: *"use deskpilot and wait for my instructions"*.
+want. When you pause for about two seconds it is sent to the AI, in the same
+way as text that you type in the bar.
 
 The recognition is the one that is part of Windows, in the language Windows is set
 to. With **Online speech recognition** on in Windows' privacy settings, what
@@ -209,15 +214,14 @@ winget install Cloudflare.cloudflared
 
 ### The quick way (no domain needed)
 
-1. On the PC, open a terminal and run:
+1. On the PC, right-click the DeskPilot icon in the tray and choose **Use
+   from Claude chat (remote access)** once. Wait for the message that remote
+   access is on. The address, such as
+   `https://four-random-words.trycloudflare.com/mcp`, is then copied, and
+   Claude's connector page opens.
 
-   ```powershell
-   deskpilot remote
-   ```
-
-   It prints an address such as
-   `https://four-random-words.trycloudflare.com/mcp`. Leave the window open.
-   The bar at the top of the screen shows an amber dot: **Remote on**.
+   In a terminal, `deskpilot remote` does the same: it prints the address,
+   and remote access stays on while that window is open.
 2. In Claude: **Settings > Connectors > Add custom connector**. Paste the
    address and give it a name such as "My PC". Leave the sign-in method as
    it is detected (OAuth, automatic registration).
@@ -228,7 +232,7 @@ winget install Cloudflare.cloudflared
 5. Start a chat, on any device signed in to your account, and ask for
    something on your PC.
 
-The address is new every time you run `deskpilot remote`, so the connector
+The address is new every time you turn remote access on, so the connector
 has to be added again. Good for trying it out.
 
 ### The lasting way (your own domain)
@@ -237,29 +241,39 @@ With a domain whose DNS is at Cloudflare (the free plan is enough) the
 address stays the same and you pair only once. No server or VPS is needed:
 `cloudflared` on the PC connects outwards to Cloudflare.
 
-1. Create a tunnel once: in the Cloudflare dashboard open **Zero Trust >
-   Networks > Tunnels**, create a tunnel and install its connector on the PC
-   with the command shown there.
-2. Add a **public hostname** to the tunnel: for example subdomain `pc`, your
-   domain, service `http://127.0.0.1:47821`.
-3. On the PC run, with your own address:
+1. Create a tunnel once, with your own address. The first command opens
+   Cloudflare in the browser: choose the domain that you want to use.
 
    ```powershell
-   deskpilot remote --url https://pc.your-domain.example
+   cloudflared tunnel login
+   cloudflared tunnel create deskpilot
+   cloudflared tunnel route dns deskpilot pc.your-domain.example
    ```
 
+2. Put the address into the settings (tray icon, **Settings**):
+
+   ```toml
+   [remote]
+   url = "https://pc.your-domain.example"
+   tunnel = "deskpilot"
+   ```
+
+3. Turn remote access on from the tray or with `deskpilot remote`. DeskPilot
+   starts the tunnel, and ends it when you turn remote access off.
 4. Add `https://pc.your-domain.example/mcp` as a custom connector and pair
    as in steps 2 to 4 above.
 
-Any other tunnel or reverse proxy works the same way (Tailscale Funnel,
-ngrok with a fixed domain), as long as it ends HTTPS and passes the `Host`
+Any other tunnel or reverse proxy to `http://127.0.0.1:47821` works too
+(Tailscale Funnel, ngrok with a fixed domain): run it yourself and pass its
+address with `deskpilot remote --url`. It works as long as it ends HTTPS and passes the `Host`
 header on unchanged.
 
 ### Turn it off
 
 | To do this | Do this |
 | --- | --- |
-| Turn remote access off | `Ctrl+C` in the window that runs `deskpilot remote` |
+| See whether it is on | The tray entry has a tick |
+| Turn remote access off | The same tray entry again, or `Ctrl+C` in the window that runs `deskpilot remote` |
 | End everything | `deskpilot stop --daemon` |
 | Make every paired app pair again | `deskpilot remote --forget` |
 

@@ -55,6 +55,7 @@ use (`token_days`).
 
 ## Turn it off
 
+- The tray entry again, if you turned it on there.
 - `Ctrl+C` in the terminal that runs `deskpilot remote`, or close it.
 - `deskpilot stop --daemon` ends everything, remote access included.
 - `deskpilot remote --forget` makes every paired app pair again.

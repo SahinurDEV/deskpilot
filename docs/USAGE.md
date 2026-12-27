@@ -42,7 +42,12 @@ Tips that make it faster and more reliable:
   Code** on this PC with it, which works on your own Claude plan; its answer
   comes as a notification. Without Claude Code, or with `runner = "off"`
   under `[panel]`, the text waits for the next AI that asks for it.
-- **The tray icon**: Start, Pause, Stop, Settings, Quit.
+- **The tray icon**: Start, Pause, Stop, Connect an AI app, Use from Claude
+  chat (remote access), Settings, Quit.
+
+The bar and the tray icon are there while DeskPilot runs. It starts when an
+AI app uses it, or with `deskpilot doctor`, and closes 10 minutes after the
+last AI app has gone (`idle_exit_secs` under `[daemon]`; 0 keeps it running).
 
 ## Speaking instead of typing
 
@@ -56,8 +61,7 @@ For that, **Settings > Privacy & security > Speech > Online speech
 recognition** must be on. While it is off, DeskPilot opens Windows' voice
 typing instead (the small window that Win+H shows), and tells you so once.
 
-- The AI client must be in a DeskPilot session and waiting for your next
-  instruction (ask it once: "use deskpilot and wait for my instructions").
+- What you say goes the same way as text typed in the field (see above).
 - The recognition is Windows' voice typing (the same as `Win+H`), in the
   language Windows is set to. DeskPilot has no speech recognition of its own
   and sends your voice nowhere itself. The first time, Windows may ask you to
