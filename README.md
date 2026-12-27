@@ -1,11 +1,11 @@
-# DeskPilot website
+# The DeskPilot website
 
-The pages of the DeskPilot website, published with GitHub Pages from this branch.
+A Next.js site, exported as plain files and served by GitHub Pages from the
+`gh-pages` branch at https://sahinurdev.github.io/deskpilot/.
 
-To change a page, edit `build.py` (the text of every page), `style.css` or `app.js`, then run:
+    npm install
+    npm run dev      # http://localhost:3000/deskpilot/
+    npm run build    # writes the site to out/
 
-    python build.py
-
-It writes the `.html` files next to it. Commit them together with your change.
-
-The program itself lives on the `main` branch.
+To publish, put the contents of `out/` (with an empty `.nojekyll` file) on
+the `gh-pages` branch.
