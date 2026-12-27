@@ -585,6 +585,8 @@ fn toggle_dictation() {
 /// Shows the panel with the cursor in its field and starts listening. Called
 /// only for a key or click that the user really made.
 fn start_voice() {
+    // Read before the model is taken: reading takes it too.
+    let before = edit_text();
     let windows = {
         let mut m = model();
         m.panel_open = true;
@@ -594,7 +596,7 @@ fn start_voice() {
             dictating: false,
             speech: None,
             popup: false,
-            before: edit_text(),
+            before,
             heard: String::new(),
             changed: Instant::now(),
         });
