@@ -7,6 +7,7 @@ use dp_platform_windows::process::{self, Leash};
 use std::io::{BufRead, BufReader, Read};
 use std::os::windows::process::CommandExt;
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use tracing::warn;
 
@@ -19,6 +20,8 @@ pub struct Switch {
     desktop: Arc<dyn Desktop>,
     /// Ends with this program, so that nothing stays reachable unseen.
     running: Mutex<Option<(Child, Option<Leash>)>>,
+    /// It has said its address. Until then it is still starting.
+    on: AtomicBool,
 }
 
 impl Switch {
@@ -27,11 +30,22 @@ impl Switch {
             ui,
             desktop,
             running: Mutex::new(None),
+            on: AtomicBool::new(false),
         })
     }
 
     pub fn toggle(self: &Arc<Self>) {
         let mut running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
+        // Someone who sees nothing happen clicks again. That must not turn
+        // it off; a start that fails ends by itself.
+        if running.is_some() && !self.on.load(Ordering::SeqCst) {
+            drop(running);
+            self.ui.notice(
+                "Remote access is starting",
+                "Wait until it says that it is on. Then choose the entry again to turn it off.",
+            );
+            return;
+        }
         if let Some((mut child, _leash)) = running.take() {
             // The thread that reads its output tells the user.
             let _ = child.kill();
@@ -71,6 +85,7 @@ impl Switch {
             for line in lines.into_iter().flatten().map_while(Result::ok) {
                 if let Some(address) = address_in(&line).filter(|_| !on) {
                     on = true;
+                    switch.on.store(true, Ordering::SeqCst);
                     switch.is_on(address);
                 }
             }
@@ -79,11 +94,14 @@ impl Switch {
             if let Some(mut errors) = errors {
                 let _ = errors.read_to_string(&mut said);
             }
-            switch
-                .running
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .take();
+            {
+                let mut running = switch
+                    .running
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner);
+                running.take();
+                switch.on.store(false, Ordering::SeqCst);
+            }
             switch.ui.reachable(false);
             if on {
                 switch.ui.notice(
