@@ -2,6 +2,7 @@
 
 use crate::safety::Safety;
 use dp_core::config::{Config, Paths};
+use dp_core::connect::Change;
 use dp_core::platform::{LASTING_QUESTION, Ui, UserAction};
 use dp_core::product;
 use dp_core::protocol::{
@@ -252,6 +253,24 @@ impl Daemon {
                 if let Err(e) = process::open_in_editor(file) {
                     warn!("{e}");
                 }
+            }
+            UserAction::Connect(app) => {
+                let exe = std::env::current_exe().unwrap_or_default();
+                let (title, text) = match app.connect(&exe.to_string_lossy(), false) {
+                    Ok(done) if done.change == Change::None => (
+                        format!("{} is already connected", app.label()),
+                        "Nothing was changed.".to_owned(),
+                    ),
+                    Ok(_) => (
+                        format!("Connected to {}", app.label()),
+                        format!("Restart {} to load it.", app.label()),
+                    ),
+                    Err(e) => {
+                        warn!("connect {}: {e}", app.slug());
+                        (format!("{} was not connected", app.label()), e.to_string())
+                    }
+                };
+                self.remote.ui.notice(&title, &text);
             }
             UserAction::Quit => {
                 control.stop_all();
@@ -512,6 +531,7 @@ fn kind(action: &UserAction) -> &'static str {
         UserAction::Settings => "settings",
         UserAction::Quit => "quit",
         UserAction::Instruct(_) => "instruct",
+        UserAction::Connect(_) => "connect",
     }
 }
 

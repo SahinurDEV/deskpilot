@@ -39,10 +39,22 @@ Every line should say `ok` (or `note`). A `FAIL` line comes with its fix.
 ## 2. Connect
 
 ```
+deskpilot connect
+```
+
+connects every AI app found on this PC. `deskpilot connect --list` shows
+which were found. The tray menu has the same under **Connect an AI app**: a
+click on an app connects it, and a tick marks a connected one.
+
+To connect one app only, name it:
+
+```
 deskpilot connect claude-code
 deskpilot connect claude-desktop
 deskpilot connect cursor
 deskpilot connect codex
+deskpilot connect gemini
+deskpilot connect vscode
 ```
 
 What `connect` does:
@@ -66,6 +78,8 @@ deskpilot connect cursor --print
 | Claude Desktop | `%APPDATA%\Claude\claude_desktop_config.json` (the Store version keeps it under `%LOCALAPPDATA%\Packages\...`; `connect` finds it) |
 | Cursor | `%USERPROFILE%\.cursor\mcp.json` |
 | Codex | `%USERPROFILE%\.codex\config.toml` |
+| Gemini CLI | `%USERPROFILE%\.gemini\settings.json` |
+| VS Code (Copilot) | `%USERPROFILE%\.copilot\mcp-config.json`, which VS Code and the Copilot CLI both read |
 
 ## 3. Connect by hand (any MCP client)
 

@@ -11,6 +11,7 @@ mod pointer;
 use crate::desktop::hwnd;
 use crate::physical::{self, WM_CLICKED};
 use crate::{dpi, os_error, vk};
+use dp_core::connect::ClientApp;
 use dp_core::geometry::{Point, Rect};
 use dp_core::keys::{Chord, Key};
 use dp_core::platform::{Light, Shape, Ui, UserAction};
@@ -25,8 +26,8 @@ use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::Shell::{
-    NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW,
-    Shell_NotifyIconW,
+    NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO, NIM_ADD, NIM_DELETE, NIM_MODIFY,
+    NOTIFYICONDATAW, Shell_NotifyIconW,
 };
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, PCWSTR, w};
@@ -55,6 +56,9 @@ const ID_SETTINGS: u32 = 9;
 const ID_QUIT: u32 = 10;
 const ID_VOICE: u32 = 11;
 const ID_OPEN: u32 = 12;
+/// The first of the tray menu's entries for AI apps, in the order of
+/// `ClientApp::ALL`.
+const ID_CONNECT: u32 = 100;
 /// The small sign at the top of the screen while the panel is closed.
 const PILL_SIZE: (i32, i32) = (104, 24);
 /// The panel and the pill hang from the top edge of the screen like the
@@ -89,6 +93,8 @@ struct Model {
     pill: bool,
     /// An AI client is connected over the internet.
     remote: bool,
+    /// A title and a text to show once as a notification.
+    notice: Option<(String, String)>,
 }
 
 struct Voice {
@@ -129,6 +135,7 @@ static MODEL: Mutex<Model> = Mutex::new(Model {
     voice: None,
     pill: true,
     remote: false,
+    notice: None,
 });
 static ANSWERED: Condvar = Condvar::new();
 /// The window to tell where the agent's pointer goes; 0 while the pointer
@@ -249,6 +256,10 @@ impl Ui for Panel {
 
     fn remote(&self, on: bool) {
         self.change(|m| m.remote = on);
+    }
+
+    fn notice(&self, title: &str, text: &str) {
+        self.change(|m| m.notice = Some((title.to_owned(), text.to_owned())));
     }
 
     fn pointer(&self, at: Point) {
@@ -454,6 +465,11 @@ fn pressed(id: u32) {
         ID_START => send(UserAction::Start),
         ID_SETTINGS => send(UserAction::Settings),
         ID_QUIT => send(UserAction::Quit),
+        id if id >= ID_CONNECT => {
+            if let Some(app) = ClientApp::ALL.get((id - ID_CONNECT) as usize) {
+                send(UserAction::Connect(*app));
+            }
+        }
         ID_HIDE => {
             model().panel_open = false;
             refresh();
@@ -1095,6 +1111,29 @@ fn tray(action: windows::Win32::UI::Shell::NOTIFY_ICON_MESSAGE) {
     let _ = unsafe { Shell_NotifyIconW(action, &data) };
 }
 
+/// A message from the tray icon, which Windows shows as a notification.
+fn balloon(title: &str, text: &str) {
+    let panel = model().windows.panel;
+    let mut data = NOTIFYICONDATAW {
+        cbSize: size_of::<NOTIFYICONDATAW>() as u32,
+        hWnd: hwnd(panel),
+        uID: 1,
+        uFlags: NIF_INFO,
+        dwInfoFlags: NIIF_INFO,
+        ..Default::default()
+    };
+    let fill = |slots: &mut [u16], text: &str| {
+        let room = slots.len() - 1;
+        for (slot, unit) in slots.iter_mut().take(room).zip(text.encode_utf16()) {
+            *slot = unit;
+        }
+    };
+    fill(&mut data.szInfoTitle, title);
+    fill(&mut data.szInfo, text);
+    // SAFETY: `data` is complete and names our own icon.
+    let _ = unsafe { Shell_NotifyIconW(NIM_MODIFY, &data) };
+}
+
 fn tray_menu(window: HWND) {
     let light = model().light;
     // SAFETY: the menu is created, shown and destroyed here, on the thread
@@ -1109,10 +1148,34 @@ fn tray_menu(window: HWND) {
             (ID_START, w!("Start"), usable(waiting)),
             (ID_PAUSE, w!("Pause"), usable(light != Light::Paused)),
             (ID_STOP, w!("Stop"), usable(light != Light::Stopped)),
-            (ID_SETTINGS, w!("Settings"), MF_ENABLED),
-            (ID_QUIT, w!("Quit"), MF_ENABLED),
         ] {
             let _ = AppendMenuW(menu, MF_STRING | state, id as usize, label);
+        }
+        // The AI apps found on this computer; a tick marks a connected one.
+        if let Ok(apps) = CreatePopupMenu() {
+            let mut any = false;
+            for (i, app) in ClientApp::ALL.into_iter().enumerate() {
+                if !app.installed() {
+                    continue;
+                }
+                any = true;
+                let tick = if app.connected() {
+                    MF_CHECKED
+                } else {
+                    MF_UNCHECKED
+                };
+                let label = HSTRING::from(app.label());
+                let id = (ID_CONNECT as usize) + i;
+                let _ = AppendMenuW(apps, MF_STRING | tick, id, &label);
+            }
+            if !any {
+                let _ = AppendMenuW(apps, MF_STRING | MF_GRAYED, 0, w!("No AI app found"));
+            }
+            // The submenu is destroyed with its parent.
+            let _ = AppendMenuW(menu, MF_POPUP, apps.0 as usize, w!("Connect an AI app"));
+        }
+        for (id, label) in [(ID_SETTINGS, w!("Settings")), (ID_QUIT, w!("Quit"))] {
+            let _ = AppendMenuW(menu, MF_STRING, id as usize, label);
         }
         let at = cursor();
         // Without this the menu would not close when clicking elsewhere.
@@ -1238,6 +1301,10 @@ unsafe extern "system" fn procedure(
         }
         WM_REFRESH => {
             refresh();
+            let notice = model().notice.take();
+            if let Some((title, text)) = notice {
+                balloon(&title, &text);
+            }
             LRESULT(0)
         }
         WM_TIMER if wparam.0 == TIMER_EXPIRE => {

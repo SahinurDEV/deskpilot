@@ -30,12 +30,18 @@ enum Command {
     Mcp,
     /// Run the background process. Started automatically when needed.
     Daemon,
-    /// Add this program to an AI client's MCP servers.
+    /// Add this program to an AI app's MCP servers. Without a name, to
+    /// every AI app found on this computer.
     Connect {
-        client: connect::ClientApp,
+        /// claude-desktop, claude-code, cursor, codex, gemini or vscode.
+        #[arg(value_parser = connect::parse)]
+        client: Option<dp_core::connect::ClientApp>,
         /// Show the change without writing anything.
         #[arg(long)]
         print: bool,
+        /// Only list the known apps and whether each is connected.
+        #[arg(long)]
+        list: bool,
     },
     /// Check that everything works on this computer.
     Doctor,
@@ -98,7 +104,11 @@ fn main() -> anyhow::Result<ExitCode> {
                 ExitCode::FAILURE
             });
         }
-        Command::Connect { client, print } => connect::run(client, print)?,
+        Command::Connect {
+            client,
+            print,
+            list,
+        } => connect::run(client, print, list)?,
         Command::Bench => bench::run(&load()?)?,
         Command::Remote { url, forget } => {
             let config = load()?;

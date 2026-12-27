@@ -281,7 +281,7 @@ dependencies = [
 
 [[package]]
 name = "dp-cli"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -294,7 +294,6 @@ dependencies = [
  "serde_json",
  "tokio",
  "toml",
- "toml_edit",
  "tracing",
  "tracing-appender",
  "tracing-subscriber",
@@ -303,7 +302,7 @@ dependencies = [
 
 [[package]]
 name = "dp-core"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "schemars",
  "serde",
@@ -311,11 +310,12 @@ dependencies = [
  "thiserror",
  "tokio",
  "toml",
+ "toml_edit",
 ]
 
 [[package]]
 name = "dp-daemon"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "dp-core",
  "dp-engine",
@@ -327,7 +327,7 @@ dependencies = [
 
 [[package]]
 name = "dp-engine"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "base64",
  "dp-core",
@@ -341,7 +341,7 @@ dependencies = [
 
 [[package]]
 name = "dp-mcp"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "base64",
  "bytes",
@@ -363,7 +363,7 @@ dependencies = [
 
 [[package]]
 name = "dp-platform-windows"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "dp-core",
  "tokio",

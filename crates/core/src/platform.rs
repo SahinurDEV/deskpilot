@@ -169,6 +169,8 @@ pub enum UserAction {
     Quit,
     /// Text for the agent, which may also continue.
     Instruct(String),
+    /// Add this program to an AI app's MCP servers.
+    Connect(crate::connect::ClientApp),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -206,4 +208,6 @@ pub trait Ui: Send + Sync {
     fn confirm(&self, question: &str, timeout: Duration, cancelled: &dyn Fn() -> bool) -> bool;
     /// Some AI client is connected over the internet.
     fn remote(&self, _on: bool) {}
+    /// A short message for the user that needs no answer.
+    fn notice(&self, _title: &str, _text: &str) {}
 }

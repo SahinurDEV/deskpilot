@@ -89,8 +89,19 @@ right beside it.
 
 ## 2. Connect your AI app
 
-Run the one line for the app you use. DeskPilot makes a backup of the app's
-settings file, adds one entry for itself and changes nothing else.
+**The short way:** type this in a terminal. It finds the AI apps on your PC
+and connects every one of them.
+
+```
+deskpilot connect
+```
+
+**Without a terminal:** right-click the DeskPilot icon in the tray (beside
+the clock), choose **Connect an AI app** and click your app. A tick marks an
+app that is already connected.
+
+Either way DeskPilot makes a backup of the app's settings file, adds one
+entry for itself and changes nothing else. To connect only one app, name it:
 
 | Your app | Type this in a terminal | Then |
 | --- | --- | --- |
@@ -98,6 +109,11 @@ settings file, adds one entry for itself and changes nothing else.
 | Claude Code | `deskpilot connect claude-code` | Start a new `claude` session |
 | Cursor | `deskpilot connect cursor` | Restart Cursor |
 | Codex | `deskpilot connect codex` | Start a new session |
+| Gemini CLI | `deskpilot connect gemini` | Start a new `gemini` session |
+| VS Code (Copilot) | `deskpilot connect vscode` | Restart VS Code |
+
+`deskpilot connect --list` shows which apps were found and which are
+connected.
 
 Want to see what would change first? Add `--print`, for example
 `deskpilot connect cursor --print`. Nothing is written then.
@@ -314,6 +330,11 @@ are explained in [docs/USAGE.md](docs/USAGE.md).
 
 ## 9. Questions
 
+**Can I just sign in with my Claude or Gemini account?** No. Those services
+do not let another program use your subscription through a sign-in. DeskPilot
+works the other way round: your AI app starts it as a tool. `deskpilot connect`
+or the tray menu sets that up in one step.
+
 **Does it cost anything?** DeskPilot is free for noncommercial use (see
 [License](#12-license)). It uses the AI app and plan
 you already have; the screen content the AI reads counts towards that plan's
@@ -365,7 +386,7 @@ restore the backup that `connect` made next to that file.
 | --- | --- |
 | `deskpilot mcp` | The MCP server on stdin/stdout. Clients run this. |
 | `deskpilot daemon` | The background process. Starts by itself when needed. |
-| `deskpilot connect <client> [--print]` | Registers DeskPilot with a client. |
+| `deskpilot connect [<client>] [--print] [--list]` | Registers DeskPilot with one AI app, or with every one found. |
 | `deskpilot doctor` | Checks Windows, capture, UI Automation, hooks, monitors, the daemon and clients, with a fix for each failure. |
 | `deskpilot remote [--url <address>] [--forget]` | Lets an AI app reach this PC over the internet through a tunnel; see [docs/REMOTE.md](docs/REMOTE.md). |
 | `deskpilot pause` | Makes the AI wait. Only the panel's Resume button lets it go on. |

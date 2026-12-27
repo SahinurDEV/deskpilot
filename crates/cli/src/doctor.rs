@@ -1,8 +1,8 @@
 //! `doctor`: tries each thing the program depends on and says how to fix it.
 
-use crate::connect::ClientApp;
 use crate::say;
 use dp_core::config::{Config, Paths};
+use dp_core::connect::ClientApp;
 use dp_core::product;
 use dp_core::protocol::{Request, Response, Role};
 use dp_daemon::client::Client;
@@ -156,19 +156,14 @@ async fn daemon(paths: &Paths, pipe_name: &str) -> Outcome {
 fn clients() -> Outcome {
     let found: Vec<&str> = ClientApp::ALL
         .into_iter()
-        .filter(|client| {
-            let text = client
-                .config_file()
-                .and_then(|f| Ok(std::fs::read_to_string(f)?));
-            text.is_ok_and(|text| client.is_registered(&text))
-        })
+        .filter(|client| client.connected())
         .map(ClientApp::label)
         .collect();
     if found.is_empty() {
         Note(
             "not registered with any known client".into(),
             format!(
-                "{} connect <claude-desktop|claude-code|codex|cursor>",
+                "{} connect (or choose Connect an AI app in the tray menu)",
                 product::SLUG
             ),
         )
