@@ -190,6 +190,9 @@ pub struct PanelConfig {
     /// While nothing goes on, a small bar at the top of the screen shows
     /// that the program runs.
     pub pill: bool,
+    /// How large the bar and the question are, in percent. 0 fits them to
+    /// the screen: smaller on a small screen.
+    pub size: u32,
 }
 
 impl Default for PanelConfig {
@@ -197,6 +200,7 @@ impl Default for PanelConfig {
         Self {
             shortcut: "ctrl+alt+d".into(),
             pill: true,
+            size: 0,
         }
     }
 }
@@ -384,6 +388,7 @@ impl Config {
 [panel]
 # shortcut = \"ctrl+alt+d\"
 # pill = true               # false: no small bar while nothing goes on
+# size = 0                  # percent, 50 to 150; 0 fits the bar to the screen
 
 [remote]
 ## Used only while you run `deskpilot remote`.

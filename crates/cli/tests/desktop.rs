@@ -330,7 +330,9 @@ async fn a_risky_click_waits_for_a_real_click_and_is_denied_without_one() {
         let mut question = None;
         eventually("the question to appear", async || {
             let windows = testwin::tool_windows(daemon);
-            question = windows.into_iter().find(|(_, area)| area.width() == 500);
+            question = windows
+                .into_iter()
+                .find(|(_, area)| (300..=500).contains(&area.width()));
             question.is_some()
         })
         .await;
@@ -340,8 +342,8 @@ async fn a_risky_click_waits_for_a_real_click_and_is_denied_without_one() {
         // Everything a program can do to press "Allow once": a click made by
         // software, and messages sent straight to the window.
         let allow = Point {
-            x: area.right - 148,
-            y: area.bottom - 103,
+            x: area.right - 148 * area.width() / 500,
+            y: area.bottom - 103 * area.width() / 500,
         };
         let click = [
             Input::Move(allow),
@@ -349,7 +351,8 @@ async fn a_risky_click_waits_for_a_real_click_and_is_denied_without_one() {
             Input::Button(MouseButton::Left, false),
         ];
         assert!(Injector::default().send(&click, &|| true).unwrap());
-        let inside = ((area.height() - 103) << 16 | (area.width() - 148)) as isize;
+        let (dx, dy) = (148 * area.width() / 500, 103 * area.width() / 500);
+        let inside = ((area.height() - dy) << 16 | (area.width() - dx)) as isize;
         for message in [0x0201, 0x0202, 0x8001, 0x0100, 0x0111] {
             testwin::post(window, message, inside);
         }
@@ -369,7 +372,7 @@ async fn a_risky_click_waits_for_a_real_click_and_is_denied_without_one() {
     assert!(
         testwin::tool_windows(daemon)
             .iter()
-            .all(|(_, a)| a.width() != 500)
+            .all(|(_, a)| !(300..=500).contains(&a.width()))
     );
     // Harmless steps still run afterwards.
     let reply = scene

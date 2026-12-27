@@ -130,6 +130,7 @@ pub async fn run(pipe_name: String, config: Config, paths: Paths) -> dp_core::Re
     let panel = Arc::new(Panel::start(
         &config.panel.shortcut,
         config.panel.pill,
+        config.panel.size,
         hidden,
         actions,
     )?);

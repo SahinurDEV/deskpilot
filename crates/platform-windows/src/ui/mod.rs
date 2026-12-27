@@ -18,7 +18,7 @@ use dp_core::keys::{Chord, Key};
 use dp_core::platform::{Light, Shape, Ui, UserAction};
 use dp_core::{Error, Result, product};
 use draw::*;
-use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicIsize, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -72,6 +72,10 @@ const COMPACT_HEIGHT: i32 = 30;
 const BAR_MARGIN: i32 = 26;
 /// A window property that the bar and its field carry. Tests skip them.
 pub const PILL_MARK: PCWSTR = w!("DeskPilotPill");
+/// The size the user has set, in percent; 0 fits it to the screen.
+static SIZE: AtomicI32 = AtomicI32::new(0);
+/// The scale at which the question on screen was drawn.
+static QUESTION_SCALE: AtomicI32 = AtomicI32::new(100);
 /// Redraws the question while its time runs.
 const TIMER_COUNT: usize = 3;
 
@@ -211,6 +215,7 @@ impl Panel {
     pub fn start(
         shortcut: &str,
         pill: bool,
+        size: u32,
         hide_from_capture: bool,
         actions: Sender<UserAction>,
     ) -> Result<Self> {
@@ -224,6 +229,7 @@ impl Panel {
             model.actions = Some(actions);
             model.hide_from_capture = hide_from_capture;
             model.pill = pill;
+            SIZE.store(size.min(150) as i32, Ordering::Relaxed);
         }
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
@@ -753,8 +759,19 @@ fn current_monitor() -> (Rect, i32) {
         .find(|m| m.bounds.contains(at))
         .or_else(|| monitors.iter().find(|m| m.primary))
         .map_or((Rect::new(0, 0, 1280, 720), 100), |m| {
-            (m.bounds, m.dpi as i32 * 100 / 96)
+            let dots = m.dpi as i32 * 100 / 96;
+            let size = match SIZE.load(Ordering::Relaxed) {
+                0 => fitting(m.bounds.height() * 100 / dots.max(1)),
+                size => size.max(50),
+            };
+            (m.bounds, dots * size / 100)
         })
+}
+
+/// The size, in percent, that suits a screen of this height: the full size
+/// only where there is room for it.
+fn fitting(height: i32) -> i32 {
+    (height * 100 / 1350).clamp(70, 100)
 }
 
 fn place(window: isize, area: Rect, show: bool) {
@@ -834,7 +851,7 @@ fn refresh() {
             let mut now = RECT::default();
             // SAFETY: `now` lives through the call; the window is ours.
             let _ = unsafe { GetWindowRect(hwnd(windows.question), &mut now) };
-            let scale = scale_of(hwnd(windows.question));
+            let scale = QUESTION_SCALE.load(Ordering::Relaxed);
             let margin = QUESTION_MARGIN * scale / 100;
             (
                 Point {
@@ -853,6 +870,7 @@ fn refresh() {
                 scale,
             )
         };
+        QUESTION_SCALE.store(scale, Ordering::Relaxed);
         show_question(&windows, &text, until, at, scale);
         // SAFETY: the window belongs to this thread.
         unsafe { SetTimer(Some(hwnd(windows.panel)), TIMER_COUNT, 500, None) };
@@ -869,14 +887,6 @@ fn refresh() {
         .fold(Rect::default(), |all, m| all.union(&m.bounds));
     place(windows.overlay, screen, overlay_needed);
     tray(NIM_MODIFY);
-}
-
-fn scale_of(window: HWND) -> i32 {
-    // SAFETY: tolerates any handle; 0 means unknown.
-    match unsafe { windows::Win32::UI::HiDpi::GetDpiForWindow(window) } {
-        0 => 100,
-        dpi => dpi as i32 * 100 / 96,
-    }
 }
 
 fn describe(light: Light) -> (&'static str, COLORREF) {
@@ -1614,7 +1624,7 @@ unsafe extern "system" fn procedure(
         }
         WM_ERASEBKGND => LRESULT(1), // painting covers everything
         WM_SIZE if window.0 as isize == windows.field => {
-            let scale = scale_of(window);
+            let scale = current_monitor().1;
             let mut client = RECT::default();
             // SAFETY: the edit control is a child on this thread, and it
             // takes ownership of the font for the rest of the process.

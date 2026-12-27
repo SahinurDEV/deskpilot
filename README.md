@@ -292,6 +292,7 @@ ask_before = ["delete", "send", "pay", "run", "system", "terminal", "unsaved", "
 
 [panel]
 pill = true            # false: no small bar while nothing goes on
+size = 0               # percent; 0 fits the bar to the screen
 
 [privacy]
 blocked_apps = ["keepassxc", "1password"]   # never shown to or operated by the AI
@@ -303,6 +304,7 @@ blocked_apps = ["keepassxc", "1password"]   # never shown to or operated by the 
 | `work_alongside` | You keep working in another window while the AI works. |
 | `hold_mouse` | Stops your mouse movement from pausing the AI during real-mouse steps. `Esc` twice still stops it. |
 | `ask_before` | The kinds of risky steps that need your click. A kind you leave out runs without asking. |
+| `size` | How large the bar and the approval card are, in percent (50 to 150). `0` fits them to the screen: full size on a large screen, smaller on Full HD and below. |
 | `pill` | The small bar at the top of the screen while nothing goes on. Turn it off if it is in your way; the bar still appears while the AI works, and the tray icon and `Ctrl+Alt+D` still open it. |
 | `blocked_apps` | Apps the AI can neither see nor touch. Password managers and banking apps are blocked by default. |
 
