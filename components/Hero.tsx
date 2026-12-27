@@ -1,142 +1,166 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Mic, Pointer, Wave } from "./Mark";
+import { useEffect, useRef, useState } from "react";
+import { Pointer, Wave } from "./Mark";
 
-const ASK = "Delete the old screenshots on my Desktop";
-
-/** What happens on the small screen, one scene after another. */
-const SCENES = [
-  { key: "type", ms: 3600, step: "" },
-  { key: "open", ms: 2400, step: "Opening the Desktop folder" },
-  { key: "select", ms: 2800, step: "Selecting 3 old screenshots" },
-  { key: "ask", ms: 3600, step: "Waiting for your approval" },
-  { key: "allow", ms: 1100, step: "Waiting for your approval" },
-  { key: "done", ms: 2600, step: "Done. 3 files are in the Recycle Bin" },
+/** The windows that float around the mark, and what the AI does in each. */
+const JOBS = [
+  { key: "files", step: "Selecting the old screenshots", at: [205, 150] },
+  { key: "sheet", step: "Filling in the March total", at: [742, 150] },
+  { key: "notes", step: "Ticking off “Book flights”", at: [118, 392] },
+  { key: "web", step: "Searching for train times", at: [770, 338] },
+  { key: "cal", step: "Adding the meeting on Friday", at: [470, 78] },
 ] as const;
 
-const FILES = [
-  { name: "holiday-plan.docx", when: "Today", old: false },
-  { name: "screenshot-03.png", when: "2 years ago", old: true },
-  { name: "budget.xlsx", when: "Yesterday", old: false },
-  { name: "screenshot-07.png", when: "2 years ago", old: true },
-  { name: "screenshot-12.png", when: "3 years ago", old: true },
-  { name: "notes.txt", when: "Last week", old: false },
-];
+const WIDE = 900;
+const TALL = 540;
 
 export function Hero() {
-  const [scene, setScene] = useState(0);
-  const [typed, setTyped] = useState(0);
+  const frame = useRef<HTMLDivElement>(null);
+  const [job, setJob] = useState(0);
+  const [done, setDone] = useState(false);
+  const [scale, setScale] = useState(1);
   const [still, setStill] = useState(false);
 
   useEffect(() => {
-    // Whoever asked for less motion gets the most telling scene, standing still.
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      setStill(true);
-      setScene(3);
-    }
+    setStill(window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    const fit = () => setScale(Math.min(1, (frame.current?.clientWidth ?? WIDE) / WIDE));
+    fit();
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
   }, []);
 
   useEffect(() => {
+    if (still) {
+      setDone(true);
+      return;
+    }
+    setDone(false);
+    const act = setTimeout(() => setDone(true), 1250);
+    const next = setTimeout(() => setJob((j) => (j + 1) % JOBS.length), 3100);
+    return () => {
+      clearTimeout(act);
+      clearTimeout(next);
+    };
+  }, [job, still]);
+
+  /** The whole scene leans a little towards the mouse. */
+  const lean = (event: React.MouseEvent<HTMLDivElement>) => {
     if (still) return;
-    const next = setTimeout(() => setScene((s) => (s + 1) % SCENES.length), SCENES[scene].ms);
-    return () => clearTimeout(next);
-  }, [scene, still]);
+    const box = event.currentTarget.getBoundingClientRect();
+    const x = (event.clientX - box.left) / box.width - 0.5;
+    const y = (event.clientY - box.top) / box.height - 0.5;
+    event.currentTarget.style.setProperty("--ry", `${x * 10}deg`);
+    event.currentTarget.style.setProperty("--rx", `${-y * 8}deg`);
+  };
 
-  useEffect(() => {
-    if (still || SCENES[scene].key !== "type") return;
-    setTyped(0);
-    const tick = setInterval(() => setTyped((n) => Math.min(n + 1, ASK.length)), 52);
-    return () => clearInterval(tick);
-  }, [scene, still]);
-
-  const now = SCENES[scene];
-  const working = now.key !== "type";
+  const now = JOBS[job];
+  const cls = (key: string) => `w w-${key}${now.key === key ? ` on${done ? " did" : ""}` : ""}`;
 
   return (
-    <div className="stage" data-scene={now.key} aria-hidden="true">
-      <div className="screen">
-        <div className={`bar ${working ? "dark" : "light"}`}>
-          {working ? (
-            <>
-              <span className="bar-text">{now.step}</span>
-              {now.key === "done" ? null : <Wave />}
-              <span className="stop">
-                <i />
-              </span>
-            </>
-          ) : (
-            <>
-              <span className="bar-text">
-                {typed === 0 ? <em>Tell DeskPilot what to do</em> : ASK.slice(0, typed)}
-                <b className="caret" />
-              </span>
-              <span className="mic">
-                <Mic />
-              </span>
-            </>
-          )}
-        </div>
+    <div className="space" ref={frame} style={{ height: TALL * scale }} aria-hidden="true" onMouseMove={lean}>
+      <div className="scene" style={{ transform: `scale(${scale})` }}>
+        <div className="world">
+          <div className={cls("cal")}>
+            <div className="w-top">
+              <i />
+              <i />
+              <i />
+              <span>Calendar</span>
+            </div>
+            <div className="cal-grid">
+              {Array.from({ length: 10 }, (_, i) => (
+                <b key={i} className={i === 9 ? "slot" : i === 3 ? "busy" : ""} />
+              ))}
+            </div>
+          </div>
 
-        <div className="ask-card">
-          <div className="ask-head">
-            <span className="badge">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round">
-                <path d="M4 7h16M10 4h4M6.5 7l.900 12.500h9.200L17.5 7M10 11v5M14 11v5" />
-              </svg>
-            </span>
-            <span>
-              <b>Delete 3 files?</b>
-              <small>Claude · File Explorer</small>
-            </span>
-            <span className="ring">42</span>
-          </div>
-          <div className="ask-box">
-            <b>Move to the Recycle Bin</b>
-            <span>screenshot-03.png</span>
-            <span>screenshot-07.png</span>
-            <span>screenshot-12.png</span>
-          </div>
-          <div className="ask-acts">
-            <span>Deny</span>
-            <span className="yes">Allow once</span>
-          </div>
-          <small className="ask-note">No answer in 60 seconds means Deny. The AI cannot press these.</small>
-        </div>
-
-        <div className="win">
-          <div className="win-top">
-            <span>Desktop</span>
-            <i />
-            <i />
-            <i />
-          </div>
-          <div className="win-body">
-            {FILES.map((file) => (
-              <div key={file.name} className={`file${file.old ? " old" : ""}`}>
-                <i />
-                <span>{file.name}</span>
-                <small>{file.when}</small>
+          <div className={cls("files")}>
+            <div className="w-top">
+              <i />
+              <i />
+              <i />
+              <span>Desktop</span>
+            </div>
+            {["holiday-plan.docx", "screenshot-03.png", "screenshot-07.png", "budget.xlsx"].map((name, i) => (
+              <div key={name} className={`row${i === 1 || i === 2 ? " pick" : ""}`}>
+                <b />
+                {name}
               </div>
             ))}
           </div>
+
+          <div className={cls("sheet")}>
+            <div className="w-top green">
+              <i />
+              <i />
+              <i />
+              <span>Budget</span>
+            </div>
+            <div className="cells">
+              {["", "Jan", "Feb", "Mar", "Rent", "900", "900", "900", "Food", "310", "285", "340", "Total", "1,210", "1,185", "1,240"].map((text, i) => (
+                <b key={i} className={i === 15 ? "fill" : i < 4 || i % 4 === 0 ? "head" : ""}>
+                  {text}
+                </b>
+              ))}
+            </div>
+          </div>
+
+          <div className={cls("notes")}>
+            <div className="w-top">
+              <i />
+              <i />
+              <i />
+              <span>Notes</span>
+            </div>
+            <strong>Trip to Lisbon</strong>
+            {["Renew passport", "Book flights", "Find a hotel"].map((text, i) => (
+              <div key={text} className={`todo${i === 0 ? " ticked" : i === 1 ? " tick" : ""}`}>
+                <b />
+                {text}
+              </div>
+            ))}
+          </div>
+
+          <div className={cls("web")}>
+            <div className="w-top">
+              <i />
+              <i />
+              <i />
+              <span>Browser</span>
+            </div>
+            <div className="search">
+              <em>train Lisbon to Porto</em>
+            </div>
+            <div className="hits">
+              <b />
+              <b />
+              <b />
+            </div>
+          </div>
+
+          <div className="orb">
+            <span className="orb-glow" />
+            <span className="orb-body">
+              <svg width="92" height="92" viewBox="0 0 64 64">
+                <path d="M21 18 47 29 35.5 35 29.5 47.5Z" fill="#0B0D12" stroke="#0B0D12" strokeWidth="6" strokeLinejoin="round" />
+              </svg>
+            </span>
+          </div>
+
+          <span className="fly" style={{ transform: `translate3d(${now.at[0]}px, ${now.at[1]}px, 190px)` }}>
+            <Pointer size={38} />
+          </span>
         </div>
 
-        <span className="ai-ptr">
-          <Pointer size={34} />
-        </span>
-        <span className="you-ptr">
-          <svg width="22" height="22" viewBox="0 0 24 24">
-            <path d="M5 3l14 9-6 1.2 3.5 6.8-2.6 1.300L10.5 14.5 5.5 18z" fill="#fff" stroke="#0B0D12" strokeWidth="1.3" strokeLinejoin="round" />
-          </svg>
-          <b>You</b>
-        </span>
-
-        <div className="taskbar">
-          <i />
-          <i />
-          <i className="on" />
-          <i />
+        <div className="bar dark hero-bar">
+          <span className="bar-text" key={now.key}>
+            {now.step}
+          </span>
+          <Wave />
+          <span className="stop">
+            <i />
+          </span>
         </div>
       </div>
     </div>
