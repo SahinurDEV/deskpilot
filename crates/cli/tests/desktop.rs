@@ -340,8 +340,8 @@ async fn a_risky_click_waits_for_a_real_click_and_is_denied_without_one() {
         // Everything a program can do to press "Allow once": a click made by
         // software, and messages sent straight to the window.
         let allow = Point {
-            x: area.right - 90,
-            y: area.bottom - 36,
+            x: area.right - 148,
+            y: area.bottom - 103,
         };
         let click = [
             Input::Move(allow),
@@ -349,7 +349,7 @@ async fn a_risky_click_waits_for_a_real_click_and_is_denied_without_one() {
             Input::Button(MouseButton::Left, false),
         ];
         assert!(Injector::default().send(&click, &|| true).unwrap());
-        let inside = ((area.height() - 36) << 16 | (area.width() - 90)) as isize;
+        let inside = ((area.height() - 103) << 16 | (area.width() - 148)) as isize;
         for message in [0x0201, 0x0202, 0x8001, 0x0100, 0x0111] {
             testwin::post(window, message, inside);
         }

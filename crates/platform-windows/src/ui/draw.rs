@@ -9,40 +9,16 @@ pub const fn rgb(r: u8, g: u8, b: u8) -> COLORREF {
     COLORREF(r as u32 | (g as u32) << 8 | (b as u32) << 16)
 }
 
-pub const BACKGROUND: COLORREF = rgb(27, 31, 46);
 pub const TEXT: COLORREF = rgb(255, 255, 255);
-pub const MUTED: COLORREF = rgb(190, 196, 210);
-pub const TEAL: COLORREF = rgb(22, 176, 158);
-pub const AMBER: COLORREF = rgb(255, 170, 40);
-pub const RED: COLORREF = rgb(235, 72, 62);
-
-/// What the whole window is filled with. On glass, black lets the blurred
-/// desktop through.
-pub fn ground() -> COLORREF {
-    if super::glass::is_on() {
-        rgb(0, 0, 0)
-    } else {
-        BACKGROUND
-    }
-}
-
-/// A field or a quiet button: on glass a faint lighter pane.
-pub fn pane() -> COLORREF {
-    if super::glass::is_on() {
-        rgb(46, 48, 56)
-    } else {
-        rgb(43, 49, 70)
-    }
-}
-
-/// A button that should not draw the eye.
-pub fn quiet() -> COLORREF {
-    if super::glass::is_on() {
-        rgb(70, 72, 82)
-    } else {
-        rgb(76, 84, 110)
-    }
-}
+pub const MUTED: COLORREF = rgb(169, 176, 189);
+/// Dark text and dark buttons.
+pub const INK: COLORREF = rgb(11, 13, 18);
+/// The light bar, and the field in it.
+pub const FIELD: COLORREF = rgb(222, 238, 255);
+pub const SKY: COLORREF = rgb(47, 155, 255);
+pub const IDLE: COLORREF = rgb(138, 147, 166);
+pub const AMBER: COLORREF = rgb(255, 177, 61);
+pub const RED: COLORREF = rgb(255, 90, 78);
 
 pub fn to_win(r: &Rect) -> RECT {
     RECT {

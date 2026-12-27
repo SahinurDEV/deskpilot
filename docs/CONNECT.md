@@ -119,7 +119,7 @@ claude mcp add deskpilot -- "%LOCALAPPDATA%\Programs\DeskPilot\deskpilot.exe" mc
   session `/mcp` lists its six tools.
 - Claude Desktop, Cursor: the tools list in the chat shows `deskpilot` with
   `observe`, `act`, `annotate`, `clipboard`, `next_instruction`, `session`.
-- Then ask: *"Use deskpilot to tell me which windows are open."* A teal
+- Then ask: *"Use deskpilot to tell me which windows are open."* A blue
   border appears around the screen while the AI looks.
 
 ## Remove

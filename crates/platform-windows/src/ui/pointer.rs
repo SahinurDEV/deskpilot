@@ -1,5 +1,5 @@
-//! The agent's own mouse pointer: a plump dark arrow with a white rim, drawn
-//! as a picture, so that everyone sees who is moving it.
+//! The agent's own mouse pointer: a plump dark arrow with a white rim and a
+//! blue glow, drawn as a picture, so that everyone sees who is moving it.
 
 use super::draw::rgb;
 use crate::desktop::hwnd;
@@ -15,7 +15,7 @@ use windows::Win32::UI::WindowsAndMessaging::{ULW_ALPHA, UpdateLayeredWindow};
 const SHAPE: [(f64, f64); 3] = [(4.3, 4.3), (9.0, 28.0), (28.0, 15.0)];
 const ROUND: f64 = 5.6;
 const RIM: f64 = 2.7;
-const SHADOW_REACH: f64 = 7.0;
+const SHADOW_REACH: f64 = 8.0;
 /// Room around the shape for its shadow, at 100 % scale.
 const MARGIN: f64 = 9.0;
 const SIZE_AT_100: f64 = 62.0;
@@ -25,7 +25,7 @@ const SHRINK: f64 = 0.6;
 const INK: COLORREF = rgb(14, 15, 20);
 const SHEEN: COLORREF = rgb(58, 62, 74);
 const WHITE: COLORREF = rgb(255, 255, 255);
-const SHADOW: COLORREF = rgb(0, 0, 0);
+const SHADOW: COLORREF = rgb(47, 155, 255);
 
 /// Distance from the picture's corner to the pointer's tip, in pixels.
 pub fn hotspot(scale: i32) -> i32 {
@@ -55,8 +55,7 @@ fn distance(p: (f64, f64)) -> f64 {
 }
 
 /// Colour and opacity at a point given at 100 % scale: a dark body with a
-/// sheen towards the tip, a white rim, and a soft shadow that falls a
-/// little downwards.
+/// sheen towards the tip, a white rim, and a soft glow around it.
 fn sample(p: (f64, f64)) -> (COLORREF, f64) {
     let d = distance(p) - ROUND;
     if d <= -RIM {
@@ -71,10 +70,10 @@ fn sample(p: (f64, f64)) -> (COLORREF, f64) {
     if d <= 0.0 {
         return (WHITE, 1.0);
     }
-    let below = distance((p.0, p.1 - 1.6)) - ROUND;
+    let below = distance((p.0, p.1 - 0.8)) - ROUND;
     if below < SHADOW_REACH {
         let fade = 1.0 - below.max(0.0) / SHADOW_REACH;
-        return (SHADOW, 0.42 * fade * fade);
+        return (SHADOW, 0.62 * fade * fade);
     }
     (SHADOW, 0.0)
 }

@@ -5,8 +5,8 @@
 //! calling Windows, because many calls re-enter the window procedure.
 
 mod draw;
-mod glass;
 mod pointer;
+mod surface;
 
 use crate::desktop::hwnd;
 use crate::physical::{self, WM_CLICKED};
@@ -21,6 +21,7 @@ use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
+use surface::{Edge, Surface, boxed};
 use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -59,19 +60,25 @@ const ID_OPEN: u32 = 12;
 /// The first of the tray menu's entries for AI apps, in the order of
 /// `ClientApp::ALL`.
 const ID_CONNECT: u32 = 100;
-/// The small sign at the top of the screen while the panel is closed.
-const PILL_SIZE: (i32, i32) = (104, 24);
-/// The panel and the pill hang from the top edge of the screen like the
-/// notch of a phone: this much of the window lies above the edge, which
-/// hides its upper corners.
-const TUCK: i32 = 10;
-/// A window property the panel window carries while it is only the pill.
-pub const PILL_MARK: windows::core::PCWSTR = windows::core::w!("DeskPilotPill");
+/// The bar floats this far below the top edge of the screen.
+const BAR_TOP: i32 = 16;
+/// The small bar keeps closer to the edge, out of the way of what is there.
+const COMPACT_TOP: i32 = 5;
+const BAR_HEIGHT: i32 = 56;
+/// While nothing goes on, the bar is only this tall.
+const COMPACT_HEIGHT: i32 = 30;
+/// Room around the bar's picture for its shadow.
+const BAR_MARGIN: i32 = 26;
+/// A window property that the bar and its field carry. Tests skip them.
+pub const PILL_MARK: PCWSTR = w!("DeskPilotPill");
+/// Redraws the question while its time runs.
+const TIMER_COUNT: usize = 3;
 
 /// Never drawn by the overlay itself; Windows makes it transparent.
 const CLEAR: COLORREF = rgb(1, 2, 3);
-const PANEL_SIZE: (i32, i32) = (344, 90);
-const QUESTION_WIDTH: i32 = 500;
+const QUESTION_WIDTH: i32 = 440;
+/// Room around the question for its shadow. With it the window is 500 wide.
+const QUESTION_MARGIN: i32 = 30;
 
 struct Model {
     light: Light,
@@ -82,6 +89,8 @@ struct Model {
     shapes: Vec<Shape>,
     shapes_expire: Option<Instant>,
     question: Option<String>,
+    /// When the question answers itself with no.
+    question_until: Option<Instant>,
     answer: Option<bool>,
     windows: Windows,
     actions: Option<Sender<UserAction>>,
@@ -89,8 +98,10 @@ struct Model {
     hide_from_capture: bool,
     /// Set while the user dictates an instruction.
     voice: Option<Voice>,
-    /// The closed panel stays on screen as a small pill.
+    /// The bar stays on screen, small, while nothing goes on.
     pill: bool,
+    /// The cursor is in the field.
+    typing: bool,
     /// An AI client is connected over the internet.
     remote: bool,
     /// A title and a text to show once as a notification.
@@ -108,6 +119,8 @@ struct Voice {
 #[derive(Clone, Copy, Default)]
 struct Windows {
     panel: isize,
+    /// Lies on the bar and holds the edit control.
+    field: isize,
     edit: isize,
     question: isize,
     overlay: isize,
@@ -122,9 +135,11 @@ static MODEL: Mutex<Model> = Mutex::new(Model {
     shapes: Vec::new(),
     shapes_expire: None,
     question: None,
+    question_until: None,
     answer: None,
     windows: Windows {
         panel: 0,
+        field: 0,
         edit: 0,
         question: 0,
         overlay: 0,
@@ -134,6 +149,7 @@ static MODEL: Mutex<Model> = Mutex::new(Model {
     hide_from_capture: true,
     voice: None,
     pill: true,
+    typing: false,
     remote: false,
     notice: None,
 });
@@ -238,11 +254,6 @@ impl Drop for Panel {
 impl Ui for Panel {
     fn light(&self, light: Light) {
         self.change(|m| {
-            if light == Light::Paused && m.light != Light::Paused {
-                m.panel_open = true;
-            } else if light == Light::Active && m.light == Light::Paused {
-                m.panel_open = false;
-            }
             if light != Light::Active {
                 m.highlight = None;
             }
@@ -280,11 +291,12 @@ impl Ui for Panel {
     fn confirm(&self, question: &str, timeout: Duration, cancelled: &dyn Fn() -> bool) -> bool {
         static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
         let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
+        let deadline = Instant::now() + timeout;
         self.change(|m| {
             m.question = Some(question.to_owned());
+            m.question_until = Some(deadline);
             m.answer = None;
         });
-        let deadline = Instant::now() + timeout;
         let mut model = model();
         while model.answer.is_none() && Instant::now() < deadline && !cancelled() {
             model = ANSWERED
@@ -296,6 +308,7 @@ impl Ui for Panel {
         drop(model);
         self.change(|m| {
             m.question = None;
+            m.question_until = None;
             m.answer = None;
         });
         allowed && !cancelled()
@@ -349,10 +362,14 @@ fn create_windows() -> Result<()> {
             )
             .map_err(os_error("CreateWindowExW"))
         };
-        let panel = create(WINDOW_EX_STYLE(0))?;
-        let question = create(WS_EX_NOACTIVATE)?;
-        glass::apply(panel);
-        glass::apply(question);
+        // The bar and the question are pictures with their own outline.
+        let panel = create(WS_EX_LAYERED)?;
+        let question = create(WS_EX_LAYERED | WS_EX_NOACTIVATE)?;
+        let field = create(WINDOW_EX_STYLE(0))?;
+        for window in [panel, field] {
+            let mark = windows::Win32::Foundation::HANDLE(std::ptr::dangling_mut());
+            let _ = SetPropW(window, PILL_MARK, Some(mark));
+        }
         let overlay = create(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE)?;
         let pointer = create(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE)?;
         pointer::apply(pointer.0 as isize, current_monitor().1);
@@ -367,21 +384,32 @@ fn create_windows() -> Result<()> {
             0,
             0,
             0,
-            Some(panel),
+            Some(field),
             None,
             Some(instance()),
             None,
         )
         .map_err(os_error("CreateWindowExW"))?;
+        // Shown while the field is empty. Windows ignores it where the
+        // program runs without the current look of its controls.
+        const EM_SETCUEBANNER: u32 = 0x1501;
+        let hint = HSTRING::from(format!("Tell {} what to do", product::NAME));
+        SendMessageW(
+            edit,
+            EM_SETCUEBANNER,
+            Some(WPARAM(1)),
+            Some(LPARAM(hint.as_ptr() as isize)),
+        );
         let hidden = model().hide_from_capture;
         if hidden {
-            for window in [panel, question, overlay, pointer] {
+            for window in [panel, field, question, overlay, pointer] {
                 SetWindowDisplayAffinity(window, WDA_EXCLUDEFROMCAPTURE)
                     .map_err(os_error("SetWindowDisplayAffinity"))?;
             }
         }
         model().windows = Windows {
             panel: panel.0 as isize,
+            field: field.0 as isize,
             edit: edit.0 as isize,
             question: question.0 as isize,
             overlay: overlay.0 as isize,
@@ -442,6 +470,15 @@ fn message_loop() {
             }
             continue;
         }
+        let leave = message.message == WM_KEYDOWN
+            && message.wParam.0 == usize::from(VK_ESCAPE.0)
+            && message.hwnd == hwnd(edit);
+        if leave {
+            if physical::recent_key(u32::from(VK_ESCAPE.0)) {
+                pressed(ID_HIDE);
+            }
+            continue;
+        }
         // SAFETY: as above.
         unsafe {
             let _ = TranslateMessage(&message);
@@ -471,13 +508,14 @@ fn pressed(id: u32) {
             }
         }
         ID_HIDE => {
-            model().panel_open = false;
+            {
+                let mut m = model();
+                m.panel_open = false;
+                m.typing = false;
+            }
             refresh();
         }
-        ID_OPEN => {
-            model().panel_open = true;
-            refresh();
-        }
+        ID_OPEN => open_field(),
         ID_VOICE => {
             if model().voice.is_some() {
                 stop_voice();
@@ -537,6 +575,7 @@ fn start_voice() {
     let windows = {
         let mut m = model();
         m.panel_open = true;
+        m.typing = true;
         m.voice = Some(Voice {
             started: Instant::now(),
             dictating: false,
@@ -549,7 +588,7 @@ fn start_voice() {
     // SAFETY: the windows belong to this thread. Windows allows the change
     // because the user pressed our shortcut or clicked our panel.
     unsafe {
-        let _ = SetForegroundWindow(hwnd(windows.panel));
+        let _ = SetForegroundWindow(hwnd(windows.field));
         let _ = SetFocus(Some(hwnd(windows.edit)));
         SetTimer(Some(hwnd(windows.panel)), TIMER_VOICE, 250, None);
     }
@@ -668,23 +707,16 @@ fn is_visible(window: isize) -> bool {
 
 /// Brings every window in line with the model.
 fn refresh() {
-    let (windows, panel_open, question, overlay_needed, expire, active) = {
+    let (windows, question, overlay_needed, expire, active) = {
         let mut m = model();
         if m.shapes_expire.is_some_and(|at| at <= Instant::now()) {
             m.shapes.clear();
             m.shapes_expire = None;
         }
         let overlay = m.light == Light::Active || m.highlight.is_some() || !m.shapes.is_empty();
-        let question = m.question.clone();
+        let question = m.question.clone().zip(m.question_until);
         let active = m.light == Light::Active;
-        (
-            m.windows,
-            m.panel_open,
-            question,
-            overlay,
-            m.shapes_expire,
-            active,
-        )
+        (m.windows, question, overlay, m.shapes_expire, active)
     };
     if active {
         if POINTER_FOLLOWS.swap(windows.panel, Ordering::Relaxed) == 0 {
@@ -702,63 +734,52 @@ fn refresh() {
         unsafe { SetTimer(Some(hwnd(windows.panel)), TIMER_EXPIRE, wait, None) };
     }
 
-    // Open, the panel; closed, a small pill that says the program is there.
-    let size = if panel_open { PANEL_SIZE } else { PILL_SIZE };
-    let tuck = TUCK * scale / 100;
-    let (w, h) = (size.0 * scale / 100, size.1 * scale / 100 + tuck);
-    let left = monitor.left + (monitor.width() - w) / 2;
-    let top = monitor.top - tuck;
-    let want = Rect::new(left, top, left + w, top + h);
-    let mut now = RECT::default();
-    // SAFETY: `now` lives through the call; the window belongs to this thread.
-    let _ = unsafe { GetWindowRect(hwnd(windows.panel), &mut now) };
-    let same_size = now.right - now.left == w && now.bottom - now.top == h;
-    let pill = model().pill;
-    if !panel_open && !pill {
-        physical::set_buttons(windows.panel, &[]);
-        place(windows.panel, Rect::default(), false);
-    } else if !is_visible(windows.panel) || !same_size {
-        place(windows.panel, want, true);
-    }
-    // Tests tell the always-present pill from windows that mean something.
-    // SAFETY: the window is ours; the name is static.
-    unsafe {
-        if panel_open {
-            let _ = RemovePropW(hwnd(windows.panel), PILL_MARK);
-        } else {
-            let _ = SetPropW(
-                hwnd(windows.panel),
-                PILL_MARK,
-                Some(windows::Win32::Foundation::HANDLE(std::ptr::dangling_mut())),
-            );
+    let bar = Bar::new(scale);
+    let mut below = monitor.top + bar.as_ref().map_or(BAR_TOP, Bar::top) * scale / 100;
+    match &bar {
+        Some(bar) => {
+            show_bar(&windows, bar, &monitor);
+            below += bar.size.1;
+        }
+        None => {
+            physical::set_buttons(windows.panel, &[]);
+            place(windows.panel, Rect::default(), false);
+            place(windows.field, Rect::default(), false);
         }
     }
-    if panel_open {
-        register_panel_buttons(windows.panel);
-    } else if pill {
-        physical::set_buttons(windows.panel, &[(ID_OPEN, want)]);
-    }
-    // SAFETY: the window belongs to this thread.
-    let _ = unsafe { InvalidateRect(Some(hwnd(windows.panel)), None, false) };
 
-    if let Some(text) = question {
-        if !is_visible(windows.question) {
-            let layout = QuestionLayout::new(windows.question, &text, scale);
-            let left = monitor.left + (monitor.width() - layout.width) / 2;
-            let top = monitor.top + (monitor.height() - layout.height) / 3;
-            let area = Rect::new(left, top, left + layout.width, top + layout.height);
-            place(windows.question, area, true);
-            let shift =
-                |r: Rect| Rect::new(r.left + left, r.top + top, r.right + left, r.bottom + top);
-            physical::set_buttons(
-                windows.question,
-                &[
-                    (ID_DENY, shift(layout.deny)),
-                    (ID_ALLOW, shift(layout.allow)),
-                ],
-            );
-        }
+    if let Some((text, until)) = question {
+        // Where it first appeared it stays, also when the mouse goes to
+        // another screen.
+        let (at, scale) = if is_visible(windows.question) {
+            let mut now = RECT::default();
+            // SAFETY: `now` lives through the call; the window is ours.
+            let _ = unsafe { GetWindowRect(hwnd(windows.question), &mut now) };
+            let scale = scale_of(hwnd(windows.question));
+            let margin = QUESTION_MARGIN * scale / 100;
+            (
+                Point {
+                    x: now.left + margin,
+                    y: now.top + margin,
+                },
+                scale,
+            )
+        } else {
+            let width = QUESTION_WIDTH * scale / 100;
+            (
+                Point {
+                    x: monitor.left + (monitor.width() - width) / 2,
+                    y: below + 14 * scale / 100,
+                },
+                scale,
+            )
+        };
+        show_question(&windows, &text, until, at, scale);
+        // SAFETY: the window belongs to this thread.
+        unsafe { SetTimer(Some(hwnd(windows.panel)), TIMER_COUNT, 500, None) };
     } else {
+        // SAFETY: stops a timer of this window, set or not.
+        let _ = unsafe { KillTimer(Some(hwnd(windows.panel)), TIMER_COUNT) };
         physical::set_buttons(windows.question, &[]);
         place(windows.question, Rect::default(), false);
     }
@@ -771,15 +792,6 @@ fn refresh() {
     tray(NIM_MODIFY);
 }
 
-// ---- panel ----
-
-struct PanelButton {
-    id: u32,
-    label: &'static str,
-    color: COLORREF,
-    area: Rect,
-}
-
 fn scale_of(window: HWND) -> i32 {
     // SAFETY: tolerates any handle; 0 means unknown.
     match unsafe { windows::Win32::UI::HiDpi::GetDpiForWindow(window) } {
@@ -788,54 +800,10 @@ fn scale_of(window: HWND) -> i32 {
     }
 }
 
-fn panel_buttons(light: Light, scale: i32) -> Vec<PanelButton> {
-    let mut row = vec![(ID_SEND, "Send", TEAL)];
-    match light {
-        Light::Paused => row.push((ID_RESUME, "Resume", TEAL)),
-        Light::Stopped => row.push((ID_START, "Allow", TEAL)),
-        Light::Active | Light::Idle => row.push((ID_PAUSE, "Pause", quiet())),
-    }
-    row.push((ID_STOP, "Stop", RED));
-    row.push((ID_VOICE, "Speak", quiet()));
-    row.push((ID_HIDE, "Hide", quiet()));
-    let s = |v: i32| v * scale / 100;
-    row.into_iter()
-        .enumerate()
-        .map(|(i, (id, label, color))| {
-            let left = s(12 + i as i32 * 65);
-            PanelButton {
-                id,
-                label,
-                color,
-                area: Rect::new(left, s(TUCK + 58), left + s(60), s(TUCK + 80)),
-            }
-        })
-        .collect()
-}
-
-fn register_panel_buttons(window: isize) {
-    let light = model().light;
-    let mut origin = POINT::default();
-    // SAFETY: `origin` lives through the call; the window is ours.
-    let _ = unsafe { ClientToScreen(hwnd(window), &mut origin) };
-    let buttons: Vec<(u32, Rect)> = panel_buttons(light, scale_of(hwnd(window)))
-        .iter()
-        .map(|b| {
-            let a = b.area;
-            let (x, y) = (origin.x, origin.y);
-            (
-                b.id,
-                Rect::new(a.left + x, a.top + y, a.right + x, a.bottom + y),
-            )
-        })
-        .collect();
-    physical::set_buttons(window, &buttons);
-}
-
 fn describe(light: Light) -> (&'static str, COLORREF) {
     match light {
-        Light::Idle => ("Ready. No AI is in control.", MUTED),
-        Light::Active => ("The AI is working. Esc twice or Stop ends it.", TEAL),
+        Light::Idle => ("Ready. No AI is in control.", IDLE),
+        Light::Active => ("The AI is working. Esc twice or Stop ends it.", SKY),
         Light::Paused => ("Paused. You are in control.", AMBER),
         Light::Stopped => ("Stopped. The AI cannot continue.", RED),
     }
@@ -851,103 +819,341 @@ const fn style(size: i32, color: COLORREF) -> TextStyle {
     }
 }
 
-fn draw_button(canvas: &Canvas, area: &Rect, label: &str, color: COLORREF, size: i32) {
-    // A pill, as on a phone.
-    canvas.round(area, color, area.bottom - area.top);
-    let text = TextStyle {
-        bold: true,
-        center: true,
-        ..style(size, TEXT)
-    };
-    canvas.text(label, area, text, false);
+fn shifted(r: &Rect, x: i32, y: i32) -> Rect {
+    Rect::new(r.left + x, r.top + y, r.right + x, r.bottom + y)
 }
 
-/// The closed panel: a light and one word.
-fn paint_pill(canvas: &Canvas, area: &Rect, light: Light, listening: bool, scale: i32) {
-    let s = |v: i32| v * scale / 100;
-    let (_, color) = describe(light);
-    let remote = model().remote;
-    let color = if remote && light == Light::Idle {
-        AMBER
-    } else {
-        color
-    };
-    let word = match light {
-        _ if listening => "Listening",
-        Light::Idle if remote => "Remote on",
-        Light::Idle => "Ready",
-        Light::Active => "Working",
-        Light::Paused => "Paused",
-        Light::Stopped => "Stopped",
-    };
-    canvas.fill(area, ground());
-    let middle = (s(TUCK) + area.bottom) / 2 - s(1);
-    let dot = Rect::new(s(13), middle - s(4), s(21), middle + s(4));
-    canvas.round(&dot, color, s(8));
-    let text = TextStyle {
-        bold: true,
-        ..style(s(12), TEXT)
-    };
-    let line = Rect::new(s(28), middle - s(10), area.right - s(8), middle + s(10));
-    canvas.text(word, &line, text, false);
+// ---- bar ----
+
+/// What the bar is at the moment.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum View {
+    /// Nothing is going on: a dot and a word.
+    Compact,
+    /// The AI works, or was paused or stopped: what it does, and the buttons
+    /// for that.
+    Status,
+    /// The user writes or speaks to the AI.
+    Compose,
 }
 
-fn paint_panel(window: HWND, canvas: &Canvas, area: &Rect) {
-    let (light, step, open, listening, remote) = {
-        let m = model();
-        let listening = m.voice.as_ref().is_some_and(|v| v.dictating);
-        (m.light, m.step.clone(), m.panel_open, listening, m.remote)
-    };
-    let scale = scale_of(window);
-    if !open {
-        paint_pill(canvas, area, light, listening, scale);
-        return;
+#[derive(Clone, Copy)]
+enum Part {
+    /// Nothing to see; a click opens the field.
+    Area,
+    Speak,
+    Stop,
+    Hide,
+    Chip(&'static str),
+}
+
+/// The bar laid out, in pixels from its own corner.
+struct Bar {
+    view: View,
+    light: Light,
+    listening: bool,
+    remote: bool,
+    words: String,
+    size: (i32, i32),
+    text: Rect,
+    /// Where the bars of the voice level start, and how tall each is.
+    wave: Option<(i32, &'static [i32])>,
+    parts: Vec<(u32, Part, Rect)>,
+    /// The field is on screen and covers the text.
+    field: bool,
+    scale: i32,
+}
+
+impl Bar {
+    /// `None` when nothing is to be shown.
+    fn new(scale: i32) -> Option<Self> {
+        let (light, step, open, speaking, listening, remote, pill, typing, edit) = {
+            let m = model();
+            let listening = m.voice.as_ref().is_some_and(|v| v.dictating);
+            (
+                m.light,
+                m.step.clone(),
+                m.panel_open,
+                m.voice.is_some(),
+                listening,
+                m.remote,
+                m.pill,
+                m.typing,
+                m.windows.edit,
+            )
+        };
+        let view = match light {
+            _ if open => View::Compose,
+            Light::Idle if pill => View::Compact,
+            Light::Idle => return None,
+            _ => View::Status,
+        };
+        let s = |v: i32| v * scale / 100;
+        let stoppable = matches!(light, Light::Active | Light::Paused);
+        let mut bar = Self {
+            view,
+            light,
+            listening,
+            remote,
+            words: String::new(),
+            size: (s(400), s(BAR_HEIGHT)),
+            text: Rect::default(),
+            wave: None,
+            parts: Vec::new(),
+            field: false,
+            scale,
+        };
+        // Buttons are set from the right edge towards the text.
+        if view == View::Status && light == Light::Paused {
+            bar.size.0 = s(440);
+        }
+        let mut right = bar.size.0 - s(9);
+        let button = |bar: &mut Self, right: &mut i32, id, part, width: i32, height: i32| {
+            let top = (bar.size.1 - s(height)) / 2;
+            let area = Rect::new(*right - s(width), top, *right, top + s(height));
+            bar.parts.push((id, part, area));
+            *right -= s(width) + s(8);
+        };
+        match view {
+            View::Compact => {
+                bar.words = if remote { "Remote on" } else { "Ready" }.into();
+                bar.size = (s(if remote { 122 } else { 96 }), s(COMPACT_HEIGHT));
+                bar.text = Rect::new(s(31), 0, bar.size.0 - s(8), bar.size.1);
+                let whole = Rect::new(0, 0, bar.size.0, bar.size.1);
+                bar.parts.push((ID_OPEN, Part::Area, whole));
+            }
+            View::Status => {
+                if stoppable {
+                    button(&mut bar, &mut right, ID_STOP, Part::Stop, 38, 38);
+                }
+                match light {
+                    Light::Paused => {
+                        button(
+                            &mut bar,
+                            &mut right,
+                            ID_RESUME,
+                            Part::Chip("Resume"),
+                            92,
+                            38,
+                        );
+                    }
+                    Light::Stopped => {
+                        let chip = Part::Chip("Allow again");
+                        button(&mut bar, &mut right, ID_START, chip, 124, 38);
+                    }
+                    _ => {
+                        right -= s(4) + s(27);
+                        bar.wave = Some((right, &[6, 13, 18, 11, 6]));
+                        right -= s(4);
+                    }
+                }
+                bar.words = match light {
+                    Light::Paused => "Paused. You are in control.".into(),
+                    Light::Stopped => "Stopped".into(),
+                    _ if step.is_empty() => "Working".into(),
+                    _ => step,
+                };
+                let left = if light == Light::Active { s(22) } else { s(40) };
+                bar.text = Rect::new(left, 0, right - s(4), bar.size.1);
+                bar.parts.push((ID_OPEN, Part::Area, bar.text));
+            }
+            View::Compose => {
+                if stoppable {
+                    button(&mut bar, &mut right, ID_STOP, Part::Stop, 38, 38);
+                }
+                button(&mut bar, &mut right, ID_VOICE, Part::Speak, 38, 38);
+                button(&mut bar, &mut right, ID_HIDE, Part::Hide, 28, 28);
+                if listening {
+                    right -= s(39);
+                    bar.wave = Some((right, &[8, 16, 22, 14, 20, 10, 6]));
+                    right -= s(8);
+                }
+                bar.words = if speaking {
+                    "Listening…".into()
+                } else {
+                    format!("Tell {} what to do", product::NAME)
+                };
+                bar.text = Rect::new(s(22), s(16), right - s(4), s(40));
+                // SAFETY: the edit control lives on this thread.
+                let written = unsafe { GetWindowTextLengthW(hwnd(edit)) } > 0;
+                bar.field = typing || written;
+                if !bar.field {
+                    let area = Rect::new(bar.text.left, 0, bar.text.right, bar.size.1);
+                    bar.parts.push((ID_OPEN, Part::Area, area));
+                }
+            }
+        }
+        Some(bar)
     }
-    let s = |v: i32| v * scale / 100;
-    let (status, color) = describe(light);
-    canvas.fill(area, ground());
-    let top = s(TUCK);
-    canvas.round(
-        &Rect::new(s(14), top + s(9), s(22), top + s(17)),
-        color,
-        s(8),
-    );
-    let right = area.right - s(12);
-    let step = if listening {
-        "Listening. Speak; it is sent when you pause."
-    } else if remote && light == Light::Idle {
-        "Remote access is on: an AI app can reach this PC over the internet."
-    } else if step.is_empty() {
-        ""
-    } else {
-        &step
+}
+
+impl Bar {
+    /// How far below the top edge of the screen it floats, at 100 %.
+    fn top(&self) -> i32 {
+        if self.view == View::Compact {
+            COMPACT_TOP
+        } else {
+            BAR_TOP
+        }
+    }
+}
+
+/// Draws the bar and puts it, its buttons and its field in place.
+fn show_bar(windows: &Windows, bar: &Bar, monitor: &Rect) {
+    let k = f64::from(bar.scale) / 100.0;
+    let s = |v: i32| v * bar.scale / 100;
+    let margin = s(BAR_MARGIN);
+    let (w, h) = bar.size;
+    let Some(mut surface) = Surface::new(w + 2 * margin, h + 2 * margin) else {
+        return;
     };
-    // One line: what the AI does, or else the state.
-    let (words, look) = if step.is_empty() {
-        (status, style(s(12), TEXT))
+    let inner = |r: &Rect| shifted(r, margin, margin);
+    let shape = inner(&Rect::new(0, 0, w, h));
+    let dark = bar.view == View::Status;
+    if dark {
+        surface.fill_down(&shape, rgb(52, 55, 63), rgb(14, 15, 19));
     } else {
-        (step, style(s(12), MUTED))
+        // Flat where the field lies, so the field cannot be told from it.
+        let sheen = Rect::new(shape.left, shape.top, shape.right, shape.top + s(13));
+        surface.fill_down(&sheen, rgb(248, 252, 255), FIELD);
+    }
+    let ink = if dark { TEXT } else { INK };
+    let middle = f64::from(shape.top + shape.bottom) / 2.0;
+    for (_, part, area) in &bar.parts {
+        let a = boxed(&inner(area));
+        let (x, y) = (f64::midpoint(a.0, a.2), f64::midpoint(a.1, a.3));
+        match part {
+            Part::Area => {}
+            Part::Chip(_) => surface.round(a, 99.0 * k, TEXT, 1.0),
+            Part::Stop => {
+                surface.round(a, 99.0 * k, ink, 1.0);
+                let half = 6.0 * k;
+                let square = (x - half, y - half, x + half, y + half);
+                surface.round(square, 3.0 * k, if dark { INK } else { TEXT }, 1.0);
+            }
+            Part::Hide => {
+                surface.round(a, 99.0 * k, TEXT, 0.6);
+                let tip = (x, y - 2.5 * k);
+                surface.line((x - 4.5 * k, y + 2.0 * k), tip, 1.7 * k, INK, 1.0);
+                surface.line(tip, (x + 4.5 * k, y + 2.0 * k), 1.7 * k, INK, 1.0);
+            }
+            Part::Speak => {
+                let (disc, glyph) = if bar.listening {
+                    (SKY, TEXT)
+                } else {
+                    (TEXT, INK)
+                };
+                surface.round(a, 99.0 * k, disc, if bar.listening { 1.0 } else { 0.6 });
+                surface.line((x, y - 6.0 * k), (x, y - 1.0 * k), 6.0 * k, glyph, 1.0);
+                surface.ring((x, y - 1.0 * k), 6.2 * k, 1.7 * k, glyph, true);
+                surface.line((x, y + 5.6 * k), (x, y + 8.6 * k), 1.7 * k, glyph, 1.0);
+            }
+        }
+    }
+    if let Some((left, heights)) = bar.wave {
+        for (i, tall) in heights.iter().enumerate() {
+            let x = f64::from(margin + left) + (i as f64 * 6.0 + 1.5) * k;
+            let half = (f64::from(*tall) / 2.0 - 1.5) * k;
+            let opacity = if dark { 0.75 } else { 1.0 };
+            surface.line(
+                (x, middle - half),
+                (x, middle + half),
+                3.0 * k,
+                ink,
+                opacity,
+            );
+        }
+    }
+    let dot = match (bar.view, bar.light) {
+        (View::Compact, _) if bar.remote => Some((18, AMBER)),
+        (View::Compact, light) => Some((18, describe(light).1)),
+        (View::Status, light @ (Light::Paused | Light::Stopped)) => Some((24, describe(light).1)),
+        _ => None,
     };
-    let line = Rect::new(s(28), top + s(3), right, top + s(23));
-    canvas.text(words, &line, look, false);
-    canvas.round(
-        &Rect::new(s(12), top + s(27), right, top + s(52)),
-        pane(),
-        s(25),
-    );
-    for b in panel_buttons(light, scale) {
-        draw_button(canvas, &b.area, b.label, b.color, s(12));
+    if let Some((x, color)) = dot {
+        let at = (f64::from(margin + s(x)), middle);
+        surface.line(at, at, 17.0 * k, color, 0.22);
+        surface.line(at, at, 9.0 * k, color, 1.0);
+    }
+    let canvas = surface.canvas();
+    let look = match bar.view {
+        View::Compact => TextStyle {
+            bold: true,
+            ..style(s(12), INK)
+        },
+        View::Status => TextStyle {
+            bold: true,
+            ..style(s(16), TEXT)
+        },
+        View::Compose => style(s(16), rgb(104, 118, 136)),
+    };
+    if !bar.field {
+        canvas.text(&bar.words, &inner(&bar.text), look, false);
+    }
+    for (_, part, area) in &bar.parts {
+        if let Part::Chip(label) = part {
+            let text = TextStyle {
+                bold: true,
+                center: true,
+                ..style(s(14), INK)
+            };
+            canvas.text(label, &inner(area), text, false);
+        }
+    }
+    let left = monitor.left + (monitor.width() - w) / 2;
+    let top = monitor.top + s(bar.top());
+    let edge = Edge {
+        radius: f64::from(h) / 2.0,
+        rim: if dark { 0.2 } else { 0.95 },
+        shadow: if dark { rgb(0, 0, 0) } else { rgb(11, 74, 143) },
+        shadow_opacity: if dark { 0.38 } else { 0.26 },
+        reach: 18.0 * k,
+        drop: 6.0 * k,
+    };
+    let corner = Point {
+        x: left - margin,
+        y: top - margin,
+    };
+    surface.show(windows.panel, corner, boxed(&shape), &edge);
+    let buttons: Vec<(u32, Rect)> = bar
+        .parts
+        .iter()
+        .map(|(id, _, area)| (*id, shifted(area, left, top)))
+        .collect();
+    physical::set_buttons(windows.panel, &buttons);
+    // After the bar, so that it lies on top of it.
+    place(windows.field, shifted(&bar.text, left, top), bar.field);
+}
+
+/// Shows the field for writing to the AI, with the cursor in it. Called only
+/// for a key or click that the user really made.
+fn open_field() {
+    let windows = {
+        let mut m = model();
+        m.panel_open = true;
+        m.typing = true;
+        m.windows
+    };
+    refresh();
+    // SAFETY: the windows belong to this thread. Windows allows the change
+    // because the user pressed our shortcut or clicked our bar.
+    unsafe {
+        let _ = SetForegroundWindow(hwnd(windows.field));
+        let _ = SetFocus(Some(hwnd(windows.edit)));
     }
 }
 
 // ---- question ----
 
+/// The question laid out, in pixels from the corner of its card.
 struct QuestionLayout {
     width: i32,
     height: i32,
+    pane: Rect,
     text: Rect,
     deny: Rect,
     allow: Rect,
+    note: Rect,
 }
 
 impl QuestionLayout {
@@ -956,19 +1162,23 @@ impl QuestionLayout {
         let width = s(QUESTION_WIDTH);
         // SAFETY: pairs with ReleaseDC below.
         let dc = unsafe { GetDC(Some(hwnd(window))) };
-        let room = Rect::new(s(20), s(48), width - s(20), s(49));
+        let room = Rect::new(s(38), s(96), width - s(38), s(97));
         let used = Canvas { dc }.text(text, &room, question_style(scale), true);
         // SAFETY: releases the context obtained above.
         unsafe { ReleaseDC(Some(hwnd(window)), dc) };
         let text = Rect::new(room.left, room.top, room.right, used.bottom);
-        let top = text.bottom + s(18);
-        let button = |left: i32| Rect::new(left, top, left + s(140), top + s(36));
+        let pane = Rect::new(s(22), s(82), width - s(22), text.bottom + s(14));
+        let top = pane.bottom + s(16);
+        let half = (pane.width() - s(10)) / 2;
+        let bottom = top + s(46);
         Self {
             width,
-            height: top + s(36) + s(18),
+            height: bottom + s(50),
+            pane,
             text,
-            deny: button(width - s(20) - s(140) - s(12) - s(140)),
-            allow: button(width - s(20) - s(140)),
+            deny: Rect::new(pane.left, top, pane.left + half, bottom),
+            allow: Rect::new(pane.right - half, top, pane.right, bottom),
+            note: Rect::new(pane.left, bottom + s(14), pane.right, bottom + s(32)),
         }
     }
 }
@@ -976,35 +1186,98 @@ impl QuestionLayout {
 fn question_style(scale: i32) -> TextStyle {
     TextStyle {
         wrap: true,
-        ..style(15 * scale / 100, TEXT)
+        ..style(14 * scale / 100, rgb(222, 226, 234))
     }
 }
 
-fn paint_question(window: HWND, canvas: &Canvas, area: &Rect) {
-    let Some(text) = model().question.clone() else {
+/// Draws the question as a card with its corner at `at`, and makes its two
+/// buttons known.
+fn show_question(windows: &Windows, text: &str, until: Instant, at: Point, scale: i32) {
+    let k = f64::from(scale) / 100.0;
+    let s = |v: i32| v * scale / 100;
+    let margin = s(QUESTION_MARGIN);
+    let layout = QuestionLayout::new(windows.question, text, scale);
+    let size = (layout.width + 2 * margin, layout.height + 2 * margin);
+    let Some(mut surface) = Surface::new(size.0, size.1) else {
         return;
     };
-    let scale = scale_of(window);
-    let s = |v: i32| v * scale / 100;
-    let layout = QuestionLayout::new(window.0 as isize, &text, scale);
-    canvas.fill(area, ground());
-    canvas.round(&Rect::new(s(20), s(22), s(30), s(32)), AMBER, s(10));
-    let title = TextStyle {
+    let inner = |r: &Rect| shifted(r, margin, margin);
+    let shape = inner(&Rect::new(0, 0, layout.width, layout.height));
+    surface.fill_down(&shape, rgb(50, 53, 61), rgb(14, 15, 19));
+    let badge = (f64::from(margin + s(44)), f64::from(margin + s(44)));
+    surface.line(badge, badge, 44.0 * k, AMBER, 0.2);
+    let stroke = ((badge.0, badge.1 - 8.5 * k), (badge.0, badge.1 + 2.0 * k));
+    surface.line(stroke.0, stroke.1, 3.2 * k, AMBER, 1.0);
+    let point = (badge.0, badge.1 + 8.5 * k);
+    surface.line(point, point, 3.6 * k, AMBER, 1.0);
+    let clock = Rect::new(layout.width - s(60), s(25), layout.width - s(22), s(63));
+    let ring = boxed(&inner(&clock));
+    let ring_middle = (f64::midpoint(ring.0, ring.2), f64::midpoint(ring.1, ring.3));
+    surface.ring(ring_middle, 17.5 * k, 2.5 * k, AMBER, false);
+    surface.round(boxed(&inner(&layout.pane)), 18.0 * k, TEXT, 0.07);
+    surface.round(boxed(&inner(&layout.deny)), 99.0 * k, TEXT, 0.12);
+    surface.round(boxed(&inner(&layout.allow)), 99.0 * k, TEXT, 1.0);
+
+    let canvas = surface.canvas();
+    let bold = |size: i32, color| TextStyle {
         bold: true,
-        ..style(s(16), AMBER)
+        ..style(s(size), color)
+    };
+    let centered = |look: TextStyle| TextStyle {
+        center: true,
+        ..look
     };
     let heading = format!("{} needs your approval", product::NAME);
-    let line = Rect::new(s(38), s(14), area.right - s(20), s(40));
-    canvas.text(&heading, &line, title, false);
-    canvas.text(&text, &layout.text, question_style(scale), false);
-    draw_button(canvas, &layout.deny, "Deny", quiet(), s(14));
+    let line = Rect::new(s(80), s(22), clock.left - s(10), s(46));
+    canvas.text(&heading, &inner(&line), bold(17, TEXT), false);
+    let under = Rect::new(s(80), s(46), clock.left - s(10), s(66));
+    let wait = "Nothing happens until you answer.";
+    canvas.text(wait, &inner(&under), style(s(13), MUTED), false);
+    let left = until.saturating_duration_since(Instant::now());
+    let seconds = left.as_millis().div_ceil(1000).to_string();
+    canvas.text(&seconds, &inner(&clock), centered(bold(13, TEXT)), false);
+    canvas.text(text, &inner(&layout.text), question_style(scale), false);
+    canvas.text(
+        "Deny",
+        &inner(&layout.deny),
+        centered(bold(14, TEXT)),
+        false,
+    );
     // A step is allowed once. Pairing lasts, and must not look as if it did not.
     let allow = if text.starts_with(dp_core::platform::LASTING_QUESTION) {
         "Allow"
     } else {
         "Allow once"
     };
-    draw_button(canvas, &layout.allow, allow, TEAL, s(14));
+    canvas.text(allow, &inner(&layout.allow), centered(bold(14, INK)), false);
+    let note = "No answer means Deny. The AI cannot press these.";
+    canvas.text(
+        note,
+        &inner(&layout.note),
+        centered(style(s(12), MUTED)),
+        false,
+    );
+
+    let edge = Edge {
+        radius: 30.0 * k,
+        rim: 0.18,
+        shadow: rgb(0, 0, 0),
+        shadow_opacity: 0.42,
+        reach: 20.0 * k,
+        drop: 8.0 * k,
+    };
+    let corner = Point {
+        x: at.x - margin,
+        y: at.y - margin,
+    };
+    surface.show(windows.question, corner, boxed(&shape), &edge);
+    physical::set_buttons(
+        windows.question,
+        &[
+            (ID_DENY, shifted(&layout.deny, at.x, at.y)),
+            (ID_ALLOW, shifted(&layout.allow, at.x, at.y)),
+        ],
+    );
 }
 
 // ---- overlay ----
@@ -1035,7 +1308,7 @@ fn paint_overlay(canvas: &Canvas, area: &Rect) {
             let width = 4 * m.dpi as i32 / 96;
             let mut frame = local(&m.bounds);
             for _ in 0..width {
-                canvas.outline(&frame, TEAL, 1, false);
+                canvas.outline(&frame, SKY, 1, false);
                 frame = Rect::new(
                     frame.left + 1,
                     frame.top + 1,
@@ -1054,15 +1327,15 @@ fn paint_overlay(canvas: &Canvas, area: &Rect) {
     }
     for shape in &shapes {
         match shape {
-            Shape::Box(r) => canvas.outline(&grown(r, 5), RED, 4, false),
+            Shape::Box(r) => canvas.outline(&grown(r, 5), SKY, 4, false),
             Shape::Circle(r) => {
                 // Large enough for the ellipse to go around the corners.
                 let (x, y) = (r.width() / 5 + 8, r.height() / 5 + 8);
                 let l = local(r);
                 let around = Rect::new(l.left - x, l.top - y, l.right + x, l.bottom + y);
-                canvas.outline(&around, RED, 4, true);
+                canvas.outline(&around, SKY, 4, true);
             }
-            Shape::Arrow { from, to } => canvas.arrow(point(*from), point(*to), RED, 5),
+            Shape::Arrow { from, to } => canvas.arrow(point(*from), point(*to), SKY, 5),
             Shape::Text { at, text } => {
                 let at = point(*at);
                 let label = TextStyle {
@@ -1073,7 +1346,7 @@ fn paint_overlay(canvas: &Canvas, area: &Rect) {
                 let room = Rect::new(at.x + 10, at.y + 6, at.x + 420, at.y + 7);
                 let used = canvas.text(text, &room, label, true);
                 let back = Rect::new(at.x, at.y, used.right + 10, used.bottom + 6);
-                canvas.round(&back, BACKGROUND, 10);
+                canvas.round(&back, SKY, (back.bottom - back.top).min(28));
                 canvas.text(text, &used, label, false);
             }
         }
@@ -1221,8 +1494,7 @@ unsafe extern "system" fn procedure(
                 let area = Rect::new(0, 0, client.right, client.bottom);
                 let canvas = Canvas { dc };
                 match window.0 as isize {
-                    w if w == windows.panel => paint_panel(window, &canvas, &area),
-                    w if w == windows.question => paint_question(window, &canvas, &area),
+                    w if w == windows.field => canvas.fill(&area, FIELD),
                     w if w == windows.overlay => paint_overlay(&canvas, &area),
                     _ => {}
                 }
@@ -1231,16 +1503,16 @@ unsafe extern "system" fn procedure(
             LRESULT(0)
         }
         WM_ERASEBKGND => LRESULT(1), // painting covers everything
-        WM_SIZE if window.0 as isize == windows.panel => {
-            let s = |v: i32| v * scale_of(window) / 100;
-            let field = Rect::new(s(24), s(TUCK + 31), s(PANEL_SIZE.0 - 24), s(TUCK + 48));
+        WM_SIZE if window.0 as isize == windows.field => {
+            let scale = scale_of(window);
+            let mut client = RECT::default();
             // SAFETY: the edit control is a child on this thread, and it
             // takes ownership of the font for the rest of the process.
             unsafe {
                 static FONT: std::sync::OnceLock<isize> = std::sync::OnceLock::new();
                 let font = *FONT.get_or_init(|| {
                     CreateFontW(
-                        -s(12),
+                        -16 * scale / 100,
                         0,
                         0,
                         0,
@@ -1259,16 +1531,28 @@ unsafe extern "system" fn procedure(
                 });
                 let edit = hwnd(windows.edit);
                 SendMessageW(edit, WM_SETFONT, Some(WPARAM(font as usize)), None);
+                let _ = GetClientRect(window, &mut client);
                 let _ = SetWindowPos(
                     edit,
                     None,
-                    field.left,
-                    field.top,
-                    field.width(),
-                    field.height(),
+                    0,
+                    0,
+                    client.right,
+                    client.bottom,
                     SWP_NOZORDER | SWP_NOACTIVATE,
                 );
             }
+            LRESULT(0)
+        }
+        // The cursor left the field: an empty one gives way to the hint.
+        WM_COMMAND
+            if window.0 as isize == windows.field && (wparam.0 >> 16) as u32 == EN_KILLFOCUS =>
+        {
+            model().typing = false;
+            // SAFETY: a plain notification to our own window.
+            let _ = unsafe {
+                PostMessageW(Some(hwnd(windows.panel)), WM_REFRESH, WPARAM(0), LPARAM(0))
+            };
             LRESULT(0)
         }
         WM_CTLCOLOREDIT => {
@@ -1277,9 +1561,9 @@ unsafe extern "system" fn procedure(
             // SAFETY: Windows passes the control's device context; the brush
             // lives as long as the process.
             let brush = unsafe {
-                SetTextColor(dc, TEXT);
-                SetBkColor(dc, pane());
-                *BRUSH.get_or_init(|| CreateSolidBrush(pane()).0 as isize)
+                SetTextColor(dc, INK);
+                SetBkColor(dc, FIELD);
+                *BRUSH.get_or_init(|| CreateSolidBrush(FIELD).0 as isize)
             };
             LRESULT(brush)
         }
@@ -1313,6 +1597,10 @@ unsafe extern "system" fn procedure(
             refresh();
             LRESULT(0)
         }
+        WM_TIMER if wparam.0 == TIMER_COUNT => {
+            refresh();
+            LRESULT(0)
+        }
         WM_TIMER if wparam.0 == TIMER_VOICE => {
             voice_tick();
             LRESULT(0)
@@ -1325,28 +1613,16 @@ unsafe extern "system" fn procedure(
             LRESULT(0)
         }
         WM_HOTKEY => {
-            let open = {
-                let mut m = model();
-                m.panel_open = !m.panel_open;
-                m.panel_open
-            };
-            refresh();
-            if open {
-                // SAFETY: both windows belong to this thread. Windows allows
-                // the change because the user pressed our shortcut.
-                unsafe {
-                    let _ = SetForegroundWindow(window);
-                    let _ = SetFocus(Some(hwnd(windows.edit)));
-                }
+            if model().panel_open {
+                pressed(ID_HIDE);
+            } else {
+                open_field();
             }
             LRESULT(0)
         }
         WM_TRAY => {
             match lparam.0 as u32 & 0xffff {
-                WM_LBUTTONUP => {
-                    model().panel_open = true;
-                    refresh();
-                }
+                WM_LBUTTONUP => open_field(),
                 WM_RBUTTONUP => tray_menu(window),
                 _ => {}
             }

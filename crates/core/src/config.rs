@@ -187,8 +187,8 @@ impl Default for SafetyConfig {
 pub struct PanelConfig {
     /// Shows or hides the panel.
     pub shortcut: String,
-    /// While the panel is closed, a small pill at the top of the screen
-    /// shows that the program runs and what the AI is doing.
+    /// While nothing goes on, a small bar at the top of the screen shows
+    /// that the program runs.
     pub pill: bool,
 }
 
@@ -383,7 +383,7 @@ impl Config {
 
 [panel]
 # shortcut = \"ctrl+alt+d\"
-# pill = true               # false: nothing shows while the panel is closed
+# pill = true               # false: no small bar while nothing goes on
 
 [remote]
 ## Used only while you run `deskpilot remote`.

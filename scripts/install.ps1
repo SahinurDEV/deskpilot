@@ -57,5 +57,5 @@ if (($path -split ';') -notcontains $dir) {
 if ($Connect) {
     & $target connect $Connect
 } else {
-    Write-Host "`nNext: deskpilot connect <claude-desktop|claude-code|codex|cursor>"
+    Write-Host "`nNext: deskpilot connect   (adds DeskPilot to every AI app found on this PC)"
 }

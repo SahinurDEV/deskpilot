@@ -133,7 +133,7 @@ Just ask your AI app, as you would ask a person sitting at your PC:
 Use deskpilot to tell me which windows are open.
 ```
 
-A teal border appears around the screen while the AI looks. Then try
+A blue border appears around the screen while the AI looks. Then try
 something real:
 
 ```
@@ -166,10 +166,10 @@ Good to know:
 | To do this | Do this |
 | --- | --- |
 | Stop everything at once | Press `Esc` twice |
-| Pause, resume, stop | The panel, or the tray icon |
-| See what the AI is doing | The small glass notch at the top edge of the screen: Ready, Working, Paused or Stopped |
-| Open the panel | Click the pill, or `Ctrl+Alt+D`; **Hide** shrinks it to the pill again |
-| Give the next instruction | Type it in the panel, or speak (below) |
+| Pause, resume, stop | The bar, or the tray icon |
+| See what the AI is doing | The bar floating at the top of the screen: Ready, the current step, Paused or Stopped |
+| Open the field | Click the bar, or `Ctrl+Alt+D`; the small arrow or `Esc` closes it again |
+| Give the next instruction | Type it in the bar and press Enter, or speak (below) |
 | Allow the AI again after a stop | Tray icon, **Start** |
 
 Before risky steps (deleting, sending, paying, installing, system settings,
@@ -216,7 +216,7 @@ winget install Cloudflare.cloudflared
 
    It prints an address such as
    `https://four-random-words.trycloudflare.com/mcp`. Leave the window open.
-   The pill at the top of the screen turns amber: **Remote on**.
+   The bar at the top of the screen shows an amber dot: **Remote on**.
 2. In Claude: **Settings > Connectors > Add custom connector**. Paste the
    address and give it a name such as "My PC". Leave the sign-in method as
    it is detected (OAuth, automatic registration).
@@ -290,7 +290,7 @@ hold_mouse = false     # true: your mouse is held still for the moment a step ne
 ask_before = ["delete", "send", "pay", "run", "system", "terminal", "unsaved", "credentials", "files", "unsure"]
 
 [panel]
-pill = true            # false: nothing shows while the panel is closed
+pill = true            # false: no small bar while nothing goes on
 
 [privacy]
 blocked_apps = ["keepassxc", "1password"]   # never shown to or operated by the AI
@@ -302,7 +302,7 @@ blocked_apps = ["keepassxc", "1password"]   # never shown to or operated by the 
 | `work_alongside` | You keep working in another window while the AI works. |
 | `hold_mouse` | Stops your mouse movement from pausing the AI during real-mouse steps. `Esc` twice still stops it. |
 | `ask_before` | The kinds of risky steps that need your click. A kind you leave out runs without asking. |
-| `pill` | The small glass pill at the top of the screen. Turn it off if it is in your way; the tray icon and `Ctrl+Alt+D` still open the panel. |
+| `pill` | The small bar at the top of the screen while nothing goes on. Turn it off if it is in your way; the bar still appears while the AI works, and the tray icon and `Ctrl+Alt+D` still open it. |
 | `blocked_apps` | Apps the AI can neither see nor touch. Password managers and banking apps are blocked by default. |
 
 Every setting, with its default, is listed in the file itself. All of them

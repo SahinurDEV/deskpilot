@@ -27,7 +27,7 @@ deskpilot remote
 ```
 
 It prints an address like `https://four-random-words.trycloudflare.com/mcp`
-and stays open. The pill at the top of the screen turns amber and says
+and stays open. The bar at the top of the screen shows an amber dot and says
 **Remote on**.
 
 ## Pair your AI app (once per address)

@@ -28,15 +28,16 @@ Tips that make it faster and more reliable:
 
 ## What you see
 
-- **A teal border** around the screen: an AI session is connected.
+- **A blue border** around the screen: an AI session is connected.
 - **The AI's own pointer**: a plump dark arrow with a white rim. It glides to
   where the AI works. Your own mouse pointer stays yours.
-- **A small glass pill** at the top of the screen while DeskPilot runs. It
-  says Ready, Working, Paused or Stopped. Click it to open the panel.
-- **The panel** (`Ctrl+Alt+D` or a click on the pill opens it; Hide shrinks
-  it to the pill), a pane of frosted glass: what the AI is doing, with
-  Pause, Resume and Stop. Text you type there reaches the AI as your next
-  instruction.
+- **The bar**, a rounded capsule floating at the top of the screen. While
+  nothing goes on it is small and says Ready. While the AI works it is dark
+  and shows the current step, with a round **Stop** button. Paused, it
+  offers **Resume**; stopped, **Allow again**.
+- **The field** (`Ctrl+Alt+D` or a click on the bar opens it; the small
+  arrow or `Esc` closes it): the bar turns light and you can type. What you
+  send with Enter reaches the AI as your next instruction.
 - **The tray icon**: Start, Pause, Stop, Settings, Quit.
 
 ## Speaking instead of typing
