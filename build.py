@@ -9,7 +9,8 @@ from pathlib import Path
 REPO = "https://github.com/SahinurDEV/deskpilot"
 ZIP = REPO + "/releases/latest/download/deskpilot-windows-x64.zip"
 ONE_LINE = "irm https://raw.githubusercontent.com/SahinurDEV/deskpilot/main/scripts/get.ps1 | iex"
-VERSION = "0.2.1"
+VERSION = "0.3.0"
+CURSOR = "cursor://anysphere.cursor-deeplink/mcp/install?name=deskpilot&config=eyJjb21tYW5kIjoiY21kIiwiYXJncyI6WyIvYyIsIiVMT0NBTEFQUERBVEElXFxQcm9ncmFtc1xcRGVza1BpbG90XFxkZXNrcGlsb3QuZXhlIiwibWNwIl19"
 
 LOGO = ('<svg viewBox="0 0 34 34" aria-hidden="true"><path d="M8 5.500 28.500 15.500 17 20 12 30.500Z" '
         'fill="#0b0b12" stroke="#fff" stroke-width="3.200" stroke-linejoin="round"/></svg>')
@@ -155,7 +156,7 @@ page("index", "DeskPilot: a second pointer for your PC",
 <p class="lead rise" style="margin:-14px 0 30px">Works with the AI app and plan you already have. No API key.</p>
 <div class="grid g3">
 <div class="glass card rise"><div class="num">1</div><h3 style="margin-top:18px">Install</h3><p>Paste one line into a terminal.</p>{cmd(ONE_LINE)}</div>
-<div class="glass card rise"><div class="num">2</div><h3 style="margin-top:18px">Connect</h3><p>One line for the AI app you use.</p>{cmd("deskpilot connect claude-desktop")}</div>
+<div class="glass card rise"><div class="num">2</div><h3 style="margin-top:18px">Connect</h3><p>One line connects every AI app it finds.</p>{cmd("deskpilot connect")}</div>
 <div class="glass card rise"><div class="num">3</div><h3 style="margin-top:18px">Ask</h3><p>In plain words, in your AI app.</p>{cmd("Use deskpilot to tell me which windows are open.")}</div>
 </div></section>
 
@@ -188,7 +189,7 @@ page("features", "Features | DeskPilot",
 </div></section>
 
 <section><h2 class="rise">Works with the app you have</h2>
-<div class="glass card rise">{rows([("Claude Desktop", "<code>deskpilot connect claude-desktop</code>"), ("Claude Code", "<code>deskpilot connect claude-code</code>"), ("Cursor", "<code>deskpilot connect cursor</code>"), ("Codex", "<code>deskpilot connect codex</code>"), ("Claude on your phone, claude.ai", '<a href="remote.html">Remote access</a>'), ("Any other app that starts local MCP servers", f'<a href="{REPO}/blob/main/docs/CONNECT.md">Add it by hand</a>')])}</div></section>
+<div class="glass card rise">{rows([("Claude Desktop", "<code>deskpilot connect claude-desktop</code>"), ("Claude Code", "<code>deskpilot connect claude-code</code>"), ("Cursor", "<code>deskpilot connect cursor</code>"), ("Codex", "<code>deskpilot connect codex</code>"), ("Gemini CLI", "<code>deskpilot connect gemini</code>"), ("VS Code (Copilot)", "<code>deskpilot connect vscode</code>"), ("Claude on your phone, claude.ai", '<a href="remote.html">Remote access</a>'), ("Any other app that starts local MCP servers", f'<a href="{REPO}/blob/main/docs/CONNECT.md">Add it by hand</a>')])}</div></section>
 """)
 
 # ---------------------------------------------------------------- install
@@ -213,8 +214,12 @@ page("install", "Install | DeskPilot",
 <div class="step" style="margin-top:26px"><div class="num">2</div><div><h3>Run the installer</h3>{cmd("powershell -ExecutionPolicy Bypass -File install.ps1")}</div></div></div>
 
 <div class="glass card rise"><h3>Then connect your AI app</h3>
-<p>Close the terminal, open a new one and run the line for your app. It backs up the app's settings and adds one entry.</p>
-{cmd("deskpilot connect claude-desktop")}{cmd("deskpilot connect claude-code")}{cmd("deskpilot connect cursor")}{cmd("deskpilot connect codex")}
+<p>Close the terminal, open a new one and run this. It finds the AI apps on your PC (Claude Desktop, Claude Code, Cursor, Codex, Gemini CLI, VS Code) and connects each one. It backs up each app's settings and adds one entry.</p>
+{cmd("deskpilot connect")}
+<p><b style="color:#fff">Without a terminal:</b> right-click the DeskPilot icon in the tray, choose <b>Connect an AI app</b> and click your app. A tick marks an app that is already connected.</p>
+<p>For one app only, name it, for example:</p>{cmd("deskpilot connect gemini")}
+<p>In Cursor you can also add it with a click, once DeskPilot is installed:</p>
+<p><a class="btn ghost" href="{CURSOR}">Add to Cursor</a></p>
 <p>Restart the app and ask:</p>{cmd("Use deskpilot to tell me which windows are open.")}
 <p>A small glass notch at the top edge of the screen says <b>Ready</b> once DeskPilot runs. While the AI works it says <b>Working</b>, and a thin teal border surrounds the screen.</p></div>
 
@@ -224,7 +229,7 @@ page("install", "Install | DeskPilot",
 </div>
 
 <div class="glass card rise"><h3>The file connect changes</h3><p>Add <code>--print</code> to preview it first.</p>
-{rows([("Claude Code", "<code>%USERPROFILE%\\.claude.json</code>"), ("Claude Desktop", "<code>%APPDATA%\\Claude\\claude_desktop_config.json</code>"), ("Cursor", "<code>%USERPROFILE%\\.cursor\\mcp.json</code>"), ("Codex", "<code>%USERPROFILE%\\.codex\\config.toml</code>")])}</div>
+{rows([("Claude Code", "<code>%USERPROFILE%\\.claude.json</code>"), ("Claude Desktop", "<code>%APPDATA%\\Claude\\claude_desktop_config.json</code>"), ("Cursor", "<code>%USERPROFILE%\\.cursor\\mcp.json</code>"), ("Codex", "<code>%USERPROFILE%\\.codex\\config.toml</code>"), ("Gemini CLI", "<code>%USERPROFILE%\\.gemini\\settings.json</code>"), ("VS Code (Copilot)", "<code>%USERPROFILE%\\.copilot\\mcp-config.json</code>")])}</div>
 """))
 
 # ---------------------------------------------------------------- using
@@ -276,7 +281,7 @@ page("settings", "Settings and tools | DeskPilot",
 <div class="glass card rise"><h3>The six tools your AI gets</h3>
 {rows([("observe", "Returns the screen as a list of elements, an image, or only what changed."), ("act", "Runs 1 to 40 steps and returns the new screen. It stops at the first step that fails and says why."), ("annotate", "Draws circles, boxes, arrows and labels. Clicks nothing."), ("clipboard", "Reads or writes text."), ("next_instruction", "Waits for what you type in the panel."), ("session", "Status or stop. No tool can approve a question or resume after you took over.")])}</div>
 <div class="glass card rise"><h3>Commands</h3>
-{rows([("<code>deskpilot connect &lt;app&gt;</code>", "Registers DeskPilot with an AI app."), ("<code>deskpilot doctor</code>", "Checks this PC and prints a fix for each failure."), ("<code>deskpilot remote</code>", "Lets a paired AI app reach this PC."), ("<code>deskpilot pause</code>", "Makes the AI wait."), ("<code>deskpilot stop</code>", "Ends every AI session."), ("<code>deskpilot bench</code>", "Measures speed on this PC.")])}</div>
+{rows([("<code>deskpilot connect</code>", "Connects every AI app found on this PC. Name one to connect only that app; <code>--list</code> shows what was found."), ("<code>deskpilot doctor</code>", "Checks this PC and prints a fix for each failure."), ("<code>deskpilot remote</code>", "Lets a paired AI app reach this PC."), ("<code>deskpilot pause</code>", "Makes the AI wait."), ("<code>deskpilot stop</code>", "Ends every AI session."), ("<code>deskpilot bench</code>", "Measures speed on this PC.")])}</div>
 """))
 
 # ---------------------------------------------------------------- remote
@@ -358,6 +363,7 @@ page("help", "Help | DeskPilot",
 <div class="glass card rise"><h3>Questions</h3>{rows([
     ("Does it cost anything?", "It is free for noncommercial use. It runs on the AI app and plan you already have."),
     ("Do I need an API key?", "No. DeskPilot never calls an AI service itself."),
+    ("Can I sign in with my Claude or Gemini account?", "No. Those services do not let another program use your subscription through a sign-in. Your AI app starts DeskPilot as a tool instead, and <code>deskpilot connect</code> or the tray menu sets that up in one step."),
     ("Which plan do I need?", "Any plan of an app that supports local MCP servers. Remote access needs one that takes custom connectors."),
     ("Is my screen uploaded?", "Only what the AI asks to see goes to your AI app's own service."),
     ("Why does it feel slow?", "Most of the time is the AI thinking. Set speed to &quot;fast&quot; and ask for the whole job in one message."),
@@ -373,6 +379,8 @@ page("help", "Help | DeskPilot",
 page("changelog", "Changelog | DeskPilot", "What is new in each DeskPilot version, and what comes next.",
      "", hero("Changelog", "What is new in each version, and what comes next.") + f"""
 <section><div class="stack">
+<div class="glass card rise"><h3>0.3.0 <span class="soon">27 December 2026</span></h3><p style="color:#fff">Connect with one click</p>
+<ul><li>deskpilot connect, without a name, connects every AI app found on the PC.</li><li>The tray menu has Connect an AI app: a click connects, a tick marks a connected app.</li><li>Gemini CLI and VS Code (Copilot) are new.</li></ul></div>
 <div class="glass card rise"><h3>0.2.1 <span class="soon">25 December 2026</span></h3><p style="color:#fff">A smaller panel and an easier install</p>
 <ul><li>The panel is half the size and hangs from the top edge of the screen like a notch. Its buttons have smooth edges.</li><li>One line installs the newest release.</li><li>Installing over a copy that an AI app still uses now works.</li></ul></div>
 <div class="glass card rise"><h3>0.2.0 <span class="soon">24 December 2026</span></h3><p style="color:#fff">Remote access</p>

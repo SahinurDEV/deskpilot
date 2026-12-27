@@ -44,8 +44,12 @@
 <div class="step" style="margin-top:26px"><div class="num">2</div><div><h3>Run the installer</h3><div class="cmd"><code>powershell -ExecutionPolicy Bypass -File install.ps1</code><button class="copy" data-copy="powershell -ExecutionPolicy Bypass -File install.ps1">Copy</button></div></div></div></div>
 
 <div class="glass card rise"><h3>Then connect your AI app</h3>
-<p>Close the terminal, open a new one and run the line for your app. It backs up the app's settings and adds one entry.</p>
-<div class="cmd"><code>deskpilot connect claude-desktop</code><button class="copy" data-copy="deskpilot connect claude-desktop">Copy</button></div><div class="cmd"><code>deskpilot connect claude-code</code><button class="copy" data-copy="deskpilot connect claude-code">Copy</button></div><div class="cmd"><code>deskpilot connect cursor</code><button class="copy" data-copy="deskpilot connect cursor">Copy</button></div><div class="cmd"><code>deskpilot connect codex</code><button class="copy" data-copy="deskpilot connect codex">Copy</button></div>
+<p>Close the terminal, open a new one and run this. It finds the AI apps on your PC (Claude Desktop, Claude Code, Cursor, Codex, Gemini CLI, VS Code) and connects each one. It backs up each app's settings and adds one entry.</p>
+<div class="cmd"><code>deskpilot connect</code><button class="copy" data-copy="deskpilot connect">Copy</button></div>
+<p><b style="color:#fff">Without a terminal:</b> right-click the DeskPilot icon in the tray, choose <b>Connect an AI app</b> and click your app. A tick marks an app that is already connected.</p>
+<p>For one app only, name it, for example:</p><div class="cmd"><code>deskpilot connect gemini</code><button class="copy" data-copy="deskpilot connect gemini">Copy</button></div>
+<p>In Cursor you can also add it with a click, once DeskPilot is installed:</p>
+<p><a class="btn ghost" href="cursor://anysphere.cursor-deeplink/mcp/install?name=deskpilot&config=eyJjb21tYW5kIjoiY21kIiwiYXJncyI6WyIvYyIsIiVMT0NBTEFQUERBVEElXFxQcm9ncmFtc1xcRGVza1BpbG90XFxkZXNrcGlsb3QuZXhlIiwibWNwIl19">Add to Cursor</a></p>
 <p>Restart the app and ask:</p><div class="cmd"><code>Use deskpilot to tell me which windows are open.</code><button class="copy" data-copy="Use deskpilot to tell me which windows are open.">Copy</button></div>
 <p>A small glass notch at the top edge of the screen says <b>Ready</b> once DeskPilot runs. While the AI works it says <b>Working</b>, and a thin teal border surrounds the screen.</p></div>
 
@@ -55,7 +59,7 @@
 </div>
 
 <div class="glass card rise"><h3>The file connect changes</h3><p>Add <code>--print</code> to preview it first.</p>
-<table><tr><td class="wrapok">Claude Code</td><td><code>%USERPROFILE%\.claude.json</code></td></tr><tr><td class="wrapok">Claude Desktop</td><td><code>%APPDATA%\Claude\claude_desktop_config.json</code></td></tr><tr><td class="wrapok">Cursor</td><td><code>%USERPROFILE%\.cursor\mcp.json</code></td></tr><tr><td class="wrapok">Codex</td><td><code>%USERPROFILE%\.codex\config.toml</code></td></tr></table></div>
+<table><tr><td class="wrapok">Claude Code</td><td><code>%USERPROFILE%\.claude.json</code></td></tr><tr><td class="wrapok">Claude Desktop</td><td><code>%APPDATA%\Claude\claude_desktop_config.json</code></td></tr><tr><td class="wrapok">Cursor</td><td><code>%USERPROFILE%\.cursor\mcp.json</code></td></tr><tr><td class="wrapok">Codex</td><td><code>%USERPROFILE%\.codex\config.toml</code></td></tr><tr><td class="wrapok">Gemini CLI</td><td><code>%USERPROFILE%\.gemini\settings.json</code></td></tr><tr><td class="wrapok">VS Code (Copilot)</td><td><code>%USERPROFILE%\.copilot\mcp-config.json</code></td></tr></table></div>
 </div></div></section>
 </main>
 </div>
@@ -65,7 +69,7 @@
 <div><h5>Product</h5><a href="features.html">Features</a><a href="remote.html">Remote access</a><a href="safety.html">Safety</a></div>
 <div><h5>Docs</h5><a href="install.html">Install</a><a href="using.html">Using DeskPilot</a><a href="settings.html">Settings and tools</a><a href="help.html">Help</a></div>
 <div><h5>Project</h5><a href="https://github.com/SahinurDEV/deskpilot">GitHub</a><a href="changelog.html">Changelog</a><a href="license.html">License</a></div>
-</div><small>Version 0.2.1. Heuristic safety is a seat belt, not a sandbox.</small></div></footer>
+</div><small>Version 0.3.0. Heuristic safety is a seat belt, not a sandbox.</small></div></footer>
 <script src="app.js"></script>
 </body>
 </html>
