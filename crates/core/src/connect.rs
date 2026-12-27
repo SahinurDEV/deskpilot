@@ -189,6 +189,27 @@ impl ClientApp {
         }
     }
 
+    /// Whether the file already holds exactly the entry we would write, however
+    /// the file is laid out.
+    fn has_entry(self, text: &str, exe: &str) -> bool {
+        match self {
+            Self::Codex => text.parse::<toml_edit::DocumentMut>().is_ok_and(|d| {
+                let ours = d.get("mcp_servers").and_then(|s| s.get(product::SLUG));
+                let args = ours
+                    .and_then(|o| o.get("args"))
+                    .and_then(|a| a.as_array())
+                    .map(|a| a.iter().map(|v| v.as_str()).collect::<Vec<_>>());
+                ours.and_then(|o| o.get("command")).and_then(|c| c.as_str()) == Some(exe)
+                    && args == Some(vec![Some("mcp")])
+                    && ours
+                        .and_then(|o| o.as_table_like())
+                        .is_some_and(|t| t.len() == 2)
+            }),
+            _ => serde_json::from_str::<Value>(text)
+                .is_ok_and(|v| v["mcpServers"].get(product::SLUG) == Some(&self.entry(exe))),
+        }
+    }
+
     /// Adds `exe` to the app's file, or with `preview` only says what would
     /// change. The file as it was is kept beside it.
     pub fn connect(self, exe: &str, preview: bool) -> Result<Outcome> {
@@ -207,7 +228,11 @@ impl ClientApp {
             entry: entry.clone(),
             change,
         };
-        if existing.as_deref() == Some(merged.as_str()) {
+        // An entry that is already there is left alone: writing the file again
+        // only to lay it out differently could cross a write by the app itself.
+        if existing.as_deref() == Some(merged.as_str())
+            || existing.as_deref().is_some_and(|t| self.has_entry(t, exe))
+        {
             return Ok(done(Change::None));
         }
         if preview {
@@ -431,6 +456,22 @@ mod tests {
             shown.starts_with("[mcp_servers.deskpilot]") && shown.ends_with("args = [\"mcp\"]"),
             "{shown}"
         );
+    }
+
+    #[test]
+    fn an_entry_already_there_counts_whatever_the_layout() {
+        for app in ClientApp::ALL {
+            let written = app.merged(None, EXE).unwrap();
+            assert!(app.has_entry(&written, EXE), "{}", app.slug());
+            assert!(!app.has_entry(&written, "other.exe"), "{}", app.slug());
+        }
+        let compact = format!(
+            r#"{{"mcpServers":{{"deskpilot":{{"command":{},"args":["mcp"]}}}}}}"#,
+            serde_json::to_string(EXE).unwrap()
+        );
+        assert!(ClientApp::ClaudeDesktop.has_entry(&compact, EXE));
+        assert!(!ClientApp::Cursor.has_entry(&compact, EXE));
+        assert!(!ClientApp::Codex.has_entry("[mcp_servers.other]\ncommand = 'x'\n", EXE));
     }
 
     #[test]
