@@ -36,8 +36,12 @@ Tips that make it faster and more reliable:
   and shows the current step, with a round **Stop** button. Paused, it
   offers **Resume**; stopped, **Allow again**.
 - **The field** (`Ctrl+Alt+D` or a click on the bar opens it; the small
-  arrow or `Esc` closes it): the bar turns light and you can type. What you
-  send with Enter reaches the AI as your next instruction.
+  arrow or `Esc` closes it): the bar turns light and you can type. Enter
+  sends it. If an AI is at work or waiting in a DeskPilot session, it gets
+  your text as its next instruction. If not, DeskPilot starts the **Claude
+  Code** on this PC with it, which works on your own Claude plan; its answer
+  comes as a notification. Without Claude Code, or with `runner = "off"`
+  under `[panel]`, the text waits for the next AI that asks for it.
 - **The tray icon**: Start, Pause, Stop, Settings, Quit.
 
 ## Speaking instead of typing

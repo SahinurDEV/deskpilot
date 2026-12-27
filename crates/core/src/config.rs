@@ -193,6 +193,9 @@ pub struct PanelConfig {
     /// How large the bar and the question are, in percent. 0 fits them to
     /// the screen: smaller on a small screen.
     pub size: u32,
+    /// What the bar does with text while no AI is listening: "claude"
+    /// starts Claude Code with it, "off" only keeps it for the next AI.
+    pub runner: String,
 }
 
 impl Default for PanelConfig {
@@ -201,6 +204,7 @@ impl Default for PanelConfig {
             shortcut: "ctrl+alt+d".into(),
             pill: true,
             size: 0,
+            runner: "claude".into(),
         }
     }
 }
@@ -389,6 +393,7 @@ impl Config {
 # shortcut = \"ctrl+alt+d\"
 # pill = true               # false: no small bar while nothing goes on
 # size = 0                  # percent, 50 to 150; 0 fits the bar to the screen
+# runner = \"claude\"         # the bar starts Claude Code with what you write; \"off\": it does not
 
 [remote]
 ## Used only while you run `deskpilot remote`.

@@ -43,6 +43,8 @@ type Writer = Arc<Mutex<WriteHalf<NamedPipeServer>>>;
 struct Instructions {
     waiting: std::sync::Mutex<VecDeque<String>>,
     arrived: Notify,
+    /// How many agents wait for the next one right now.
+    awaited: std::sync::atomic::AtomicUsize,
 }
 
 impl Instructions {
@@ -57,7 +59,19 @@ impl Instructions {
         waiting.pop_front()
     }
 
+    fn is_awaited(&self) -> bool {
+        self.awaited.load(Ordering::SeqCst) > 0
+    }
+
     async fn next(&self) -> Option<String> {
+        struct Waiting<'a>(&'a std::sync::atomic::AtomicUsize);
+        impl Drop for Waiting<'_> {
+            fn drop(&mut self) {
+                self.0.fetch_sub(1, Ordering::SeqCst);
+            }
+        }
+        self.awaited.fetch_add(1, Ordering::SeqCst);
+        let _waiting = Waiting(&self.awaited);
         let deadline = tokio::time::Instant::now() + INSTRUCTION_WAIT;
         loop {
             if let Some(text) = self.pop() {
@@ -72,6 +86,8 @@ impl Instructions {
 struct Daemon {
     hands: Hands,
     instructions: Instructions,
+    /// Starts the user's AI program for text that no AI is waiting for.
+    runner: Arc<crate::runner::Runner>,
     started: Instant,
     shutdown: watch::Sender<bool>,
     /// Sessions that serve an AI client over the internet.
@@ -142,6 +158,13 @@ pub async fn run(pipe_name: String, config: Config, paths: Paths) -> dp_core::Re
         confirm_timeout: Duration::from_secs(config.safety.confirm_timeout_secs),
     });
     safety.install_hooks()?;
+    let control = Arc::clone(&safety.control);
+    let runner = crate::runner::Runner::new(
+        Arc::clone(&ui),
+        paths.log_dir.with_file_name("bar"),
+        config.panel.runner == "claude",
+        Box::new(move || control.stops()),
+    );
     let daemon = Arc::new(Daemon {
         hands: Hands {
             observer: Observer::new(
@@ -159,6 +182,7 @@ pub async fn run(pipe_name: String, config: Config, paths: Paths) -> dp_core::Re
             takeover_works: Box::new(hooks::ensure_working),
         },
         instructions: Instructions::default(),
+        runner,
         started: Instant::now(),
         shutdown,
         remote,
@@ -234,12 +258,23 @@ impl Daemon {
             UserAction::Pause => control.pause(),
             UserAction::Resume => control.resume(),
             UserAction::Stop => {
+                self.runner.stop();
                 control.stop_all();
             }
             UserAction::Instruct(text) => {
-                self.instructions.push(text);
-                // Telling the agent what to do next lets it continue.
-                control.resume();
+                // An AI that is at work or waiting gets it. Otherwise the
+                // user's own AI program is started with it.
+                let listening = control.is_engaged() || self.instructions.is_awaited();
+                if self.runner.is_enabled() && (self.runner.is_busy() || !listening) {
+                    // Only a pause is lifted. Another AI that the user has
+                    // stopped stays stopped.
+                    control.resume();
+                    self.runner.give(text);
+                } else {
+                    self.instructions.push(text);
+                    // Telling the agent what to do next lets it continue.
+                    control.resume();
+                }
             }
             UserAction::Settings => {
                 let file = &paths.config_file;

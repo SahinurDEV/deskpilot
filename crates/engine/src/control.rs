@@ -49,6 +49,8 @@ struct Inner {
     sessions: BTreeMap<u64, bool>,
     holder: Option<Holder>,
     paused: bool,
+    /// How often the user has stopped everything.
+    stops: u64,
 }
 
 /// Permission to inject input until control changes hands.
@@ -90,6 +92,11 @@ impl Control {
         self.lock().holder.is_some()
     }
 
+    /// Grows with every stop, so that a stop can be noticed later.
+    pub fn stops(&self) -> u64 {
+        self.lock().stops
+    }
+
     pub fn connect(self: &Arc<Self>) -> Session {
         let mut inner = self.lock();
         inner.last_id += 1;
@@ -128,6 +135,7 @@ impl Control {
         let mut inner = self.lock();
         inner.holder = None;
         inner.paused = false;
+        inner.stops += 1;
         inner.sessions.values_mut().for_each(|s| *s = true);
         (self.on_change)(inner.overview(), released);
         inner.sessions.len()

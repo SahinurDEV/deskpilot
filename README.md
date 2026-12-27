@@ -169,7 +169,7 @@ Good to know:
 | Pause, resume, stop | The bar, or the tray icon |
 | See what the AI is doing | The bar floating at the top of the screen: Ready, the current step, Paused or Stopped |
 | Open the field | Click the bar, or `Ctrl+Alt+D`; the small arrow or `Esc` closes it again |
-| Give the next instruction | Type it in the bar and press Enter, or speak (below) |
+| Give the AI something to do | Type it in the bar and press Enter, or speak (below). If no AI is waiting, DeskPilot starts the Claude Code on this PC with it |
 | Allow the AI again after a stop | Tray icon, **Start** |
 
 Before risky steps (deleting, sending, paying, installing, system settings,
@@ -293,6 +293,7 @@ ask_before = ["delete", "send", "pay", "run", "system", "terminal", "unsaved", "
 [panel]
 pill = true            # false: no small bar while nothing goes on
 size = 0               # percent; 0 fits the bar to the screen
+runner = "claude"      # "off": the bar does not start Claude Code
 
 [privacy]
 blocked_apps = ["keepassxc", "1password"]   # never shown to or operated by the AI
@@ -304,6 +305,7 @@ blocked_apps = ["keepassxc", "1password"]   # never shown to or operated by the 
 | `work_alongside` | You keep working in another window while the AI works. |
 | `hold_mouse` | Stops your mouse movement from pausing the AI during real-mouse steps. `Esc` twice still stops it. |
 | `ask_before` | The kinds of risky steps that need your click. A kind you leave out runs without asking. |
+| `runner` | `claude`: what you write in the bar starts Claude Code when no AI is waiting. It uses your own Claude plan. `off`: it only waits for the next AI. |
 | `size` | How large the bar and the approval card are, in percent (50 to 150). `0` fits them to the screen: full size on a large screen, smaller on Full HD and below. |
 | `pill` | The small bar at the top of the screen while nothing goes on. Turn it off if it is in your way; the bar still appears while the AI works, and the tray icon and `Ctrl+Alt+D` still open it. |
 | `blocked_apps` | Apps the AI can neither see nor touch. Password managers and banking apps are blocked by default. |

@@ -2,5 +2,6 @@
 #![forbid(unsafe_code)]
 
 pub mod client;
+mod runner;
 pub mod safety;
 pub mod server;

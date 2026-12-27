@@ -107,6 +107,8 @@ struct Model {
     pill: bool,
     /// The cursor is in the field.
     typing: bool,
+    /// What the user's AI program is doing before it touches the screen.
+    busy: Option<String>,
     /// An AI client is connected over the internet.
     remote: bool,
     /// A title and a text to show once as a notification.
@@ -161,6 +163,7 @@ static MODEL: Mutex<Model> = Mutex::new(Model {
     voice: None,
     pill: true,
     typing: false,
+    busy: None,
     remote: false,
     notice: None,
 });
@@ -272,6 +275,10 @@ impl Ui for Panel {
             }
             m.light = light;
         });
+    }
+
+    fn busy(&self, what: Option<&str>) {
+        self.change(|m| m.busy = what.map(str::to_owned));
     }
 
     fn step(&self, text: &str) {
@@ -506,6 +513,13 @@ fn pressed(id: u32) {
         ID_SEND => {
             let text = take_edit_text();
             if !text.is_empty() {
+                {
+                    // The bar goes on to show what the AI does with it.
+                    let mut m = model();
+                    m.panel_open = false;
+                    m.typing = false;
+                }
+                refresh();
                 send(UserAction::Instruct(text));
             }
         }
@@ -958,7 +972,7 @@ struct Bar {
 impl Bar {
     /// `None` when nothing is to be shown.
     fn new(scale: i32) -> Option<Self> {
-        let (light, step, open, speaking, listening, remote, pill, typing, edit) = {
+        let (light, step, open, speaking, listening, remote, pill, typing, edit, busy) = {
             let m = model();
             let listening = m.voice.as_ref().is_some_and(|v| v.dictating);
             (
@@ -971,7 +985,13 @@ impl Bar {
                 m.pill,
                 m.typing,
                 m.windows.edit,
+                m.busy.clone(),
             )
+        };
+        // Before and between its steps the AI program is at work too.
+        let (light, step) = match busy {
+            Some(what) if matches!(light, Light::Idle | Light::Stopped) => (Light::Active, what),
+            _ => (light, step),
         };
         let view = match light {
             _ if open => View::Compose,

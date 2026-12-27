@@ -208,6 +208,9 @@ pub trait Ui: Send + Sync {
     fn confirm(&self, question: &str, timeout: Duration, cancelled: &dyn Fn() -> bool) -> bool;
     /// Some AI client is connected over the internet.
     fn remote(&self, _on: bool) {}
+    /// The user's own AI program is getting ready for what they wrote;
+    /// `None` when it is done.
+    fn busy(&self, _what: Option<&str>) {}
     /// A short message for the user that needs no answer.
     fn notice(&self, _title: &str, _text: &str) {}
 }
