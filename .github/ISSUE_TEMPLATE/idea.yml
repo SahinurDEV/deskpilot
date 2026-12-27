@@ -1,0 +1,19 @@
+name: Suggest an idea
+description: Something DeskPilot should do, or do better.
+title: "[Idea] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Issues are public:** leave out anything private.
+  - type: textarea
+    id: what
+    attributes:
+      label: What should DeskPilot do?
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: What would you use it for?

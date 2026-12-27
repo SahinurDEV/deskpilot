@@ -386,6 +386,10 @@ while it used them. Press **Resume** in the panel, or set `hold_mouse = true`.
 **Something does not work.** Run `deskpilot doctor`, then see
 [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 
+**Something does not work, or you have an idea?** Fill in the
+[report form](https://sahinurdev.github.io/deskpilot/report/): it writes a tidy
+GitHub issue for you, and you only press Create.
+
 ## 10. Remove
 
 In the folder you downloaded:

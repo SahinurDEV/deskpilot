@@ -1,0 +1,52 @@
+name: Report a problem
+description: Something in DeskPilot does not work as it should.
+title: "[Problem] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for telling us. **Issues are public:** leave out passwords, names, email addresses and anything private on your screen.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      placeholder: The AI opened Notepad, but the text had missing letters.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we see it too?
+      description: What you asked the AI, and in which program it worked.
+      placeholder: |
+        1. I asked: "Open Notepad and write a shopping list"
+        2. ...
+  - type: input
+    id: version
+    attributes:
+      label: DeskPilot version
+      description: The command `deskpilot --version` prints it.
+      placeholder: "0.5.0"
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      placeholder: Windows 11
+  - type: input
+    id: app
+    attributes:
+      label: AI app
+      placeholder: Claude Code, Claude Desktop, Claude chat, Cursor, Codex ...
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `deskpilot doctor`
+      description: Look it over before you send it, and take out your Windows user name.
+      render: text
