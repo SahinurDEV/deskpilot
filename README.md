@@ -179,12 +179,13 @@ asked: see [Settings](#7-settings).
 
 ## 5. Speak instead of typing
 
-Press **`Ctrl+Alt+V`** or the panel's **Speak** button and say what you
+Press **`Ctrl+Alt+V`** or the bar's microphone button and say what you
 want. When you pause for about two seconds it is sent to the AI. First tell
 your AI app once: *"use deskpilot and wait for my instructions"*.
 
-The recognition is Windows' own voice typing, in the language Windows is set
-to. DeskPilot has no speech recognition of its own.
+The recognition is the one that is part of Windows, in the language Windows is set
+to. With **Online speech recognition** on in Windows' privacy settings, what
+you say appears right in the bar; without it, Windows' voice typing window opens.
 
 ## 6. Use it from your phone
 

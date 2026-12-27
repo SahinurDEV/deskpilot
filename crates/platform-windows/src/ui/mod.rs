@@ -6,6 +6,7 @@
 
 mod draw;
 mod pointer;
+mod speech;
 mod surface;
 
 use crate::desktop::hwnd;
@@ -17,11 +18,11 @@ use dp_core::keys::{Chord, Key};
 use dp_core::platform::{Light, Shape, Ui, UserAction};
 use dp_core::{Error, Result, product};
 use draw::*;
-use std::sync::atomic::{AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
-use surface::{Edge, Surface, boxed};
+use surface::{Edge, Half, Surface, boxed};
 use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -110,8 +111,14 @@ struct Model {
 
 struct Voice {
     started: Instant,
-    /// Windows' voice typing has been opened.
+    /// Listening has begun.
     dictating: bool,
+    /// Windows listens for us, and what it hears goes into the field.
+    speech: Option<speech::Dictation>,
+    /// Windows' own voice typing was opened instead, in its own window.
+    popup: bool,
+    /// What the field held before the user spoke.
+    before: String,
     heard: String,
     changed: Instant,
 }
@@ -542,8 +549,8 @@ fn edit_text() -> String {
         .to_owned()
 }
 
-/// Opens or closes Windows' own voice typing, which is Win+H. DeskPilot has
-/// no speech recognition of its own.
+/// Opens or closes Windows' own voice typing, which is Win+H. It shows a
+/// window of its own, so it is used only where Windows cannot listen for us.
 fn toggle_dictation() {
     let key = |vk: VIRTUAL_KEY, up: bool| INPUT {
         r#type: INPUT_KEYBOARD,
@@ -579,6 +586,9 @@ fn start_voice() {
         m.voice = Some(Voice {
             started: Instant::now(),
             dictating: false,
+            speech: None,
+            popup: false,
+            before: edit_text(),
             heard: String::new(),
             changed: Instant::now(),
         });
@@ -595,13 +605,13 @@ fn start_voice() {
 }
 
 fn stop_voice() {
-    let (panel, dictating) = {
+    let (panel, popup) = {
         let mut m = model();
-        (m.windows.panel, m.voice.take().is_some_and(|v| v.dictating))
+        (m.windows.panel, m.voice.take().is_some_and(|v| v.popup))
     };
     // SAFETY: the timer was set on this window by this thread.
     let _ = unsafe { KillTimer(Some(hwnd(panel)), TIMER_VOICE) };
-    if dictating {
+    if popup {
         toggle_dictation();
     }
     refresh();
@@ -623,19 +633,88 @@ fn voice_tick() {
         if !held {
             voice.dictating = true;
             voice.started = Instant::now();
+            voice.speech = Some(speech::Dictation::start());
             drop(m);
-            toggle_dictation();
             refresh();
         }
         return;
     }
+    if let Some(speech) = &voice.speech {
+        match speech.status() {
+            speech::Status::Starting => {
+                voice.started = Instant::now();
+                return;
+            }
+            speech::Status::Failed if !text.is_empty() && text != voice.before => {
+                // It ended by itself after something was said: send that.
+                voice.changed = Instant::now() - VOICE_QUIET;
+            }
+            status @ (speech::Status::Failed | speech::Status::NotAllowed) => {
+                voice.speech = None;
+                voice.popup = true;
+                voice.started = Instant::now();
+                // Said once: with the setting on, no extra window opens.
+                static TOLD: AtomicBool = AtomicBool::new(false);
+                let tell =
+                    status == speech::Status::NotAllowed && !TOLD.swap(true, Ordering::Relaxed);
+                if tell {
+                    m.notice = Some((
+                        "Voice inside the bar is turned off in Windows".into(),
+                        "Turn on Settings > Privacy & security > Speech > Online speech \
+                         recognition, and what you say appears in the bar without the \
+                         extra window."
+                            .into(),
+                    ));
+                }
+                let panel = m.windows.panel;
+                drop(m);
+                toggle_dictation();
+                if tell {
+                    // SAFETY: a plain notification to our own window.
+                    let _ = unsafe {
+                        PostMessageW(Some(hwnd(panel)), WM_REFRESH, WPARAM(0), LPARAM(0))
+                    };
+                }
+                return;
+            }
+            speech::Status::Listening => {
+                let said = speech.text();
+                let whole = match (voice.before.as_str(), said.as_str()) {
+                    (before, "") => before.to_owned(),
+                    ("", said) => said.to_owned(),
+                    (before, said) => format!("{before} {said}"),
+                };
+                if whole != text {
+                    let edit = m.windows.edit;
+                    drop(m);
+                    let wide = HSTRING::from(whole.as_str());
+                    const EM_SETSEL: u32 = 0x00B1;
+                    let end = whole.encode_utf16().count();
+                    // SAFETY: the edit control lives on this thread, and
+                    // `wide` lives through the call.
+                    unsafe {
+                        let _ = SetWindowTextW(hwnd(edit), &wide);
+                        SendMessageW(
+                            hwnd(edit),
+                            EM_SETSEL,
+                            Some(WPARAM(end)),
+                            Some(LPARAM(end as isize)),
+                        );
+                    }
+                    refresh();
+                    return;
+                }
+            }
+        }
+    }
+    let nothing = text.is_empty() || (voice.speech.is_some() && text == voice.before);
     if text != voice.heard {
         voice.heard = text;
         voice.changed = Instant::now();
         return;
     }
-    let said = !text.is_empty() && voice.changed.elapsed() >= VOICE_QUIET;
-    let silent = text.is_empty() && voice.started.elapsed() >= VOICE_GIVE_UP;
+    let said = !nothing && voice.changed.elapsed() >= VOICE_QUIET;
+    let silent = nothing && voice.started.elapsed() >= VOICE_GIVE_UP;
     drop(m);
     if said || silent {
         stop_voice();
@@ -1044,9 +1123,15 @@ fn show_bar(windows: &Windows, bar: &Bar, monitor: &Rect) {
                     (TEXT, INK)
                 };
                 surface.round(a, 99.0 * k, disc, if bar.listening { 1.0 } else { 0.6 });
-                surface.line((x, y - 6.0 * k), (x, y - 1.0 * k), 6.0 * k, glyph, 1.0);
-                surface.ring((x, y - 1.0 * k), 6.2 * k, 1.7 * k, glyph, true);
-                surface.line((x, y + 5.6 * k), (x, y + 8.6 * k), 1.7 * k, glyph, 1.0);
+                // A microphone in outline: head, cradle and stem.
+                let w = 1.6 * k;
+                let (top, low) = (y - 5.2 * k, y - 0.6 * k);
+                surface.ring((x, top), 3.1 * k, w, glyph, Half::Upper);
+                surface.ring((x, low), 3.1 * k, w, glyph, Half::Lower);
+                surface.line((x - 3.1 * k, top), (x - 3.1 * k, low), w, glyph, 1.0);
+                surface.line((x + 3.1 * k, top), (x + 3.1 * k, low), w, glyph, 1.0);
+                surface.ring((x, y - 0.2 * k), 6.3 * k, w, glyph, Half::Lower);
+                surface.line((x, y + 6.3 * k), (x, y + 8.8 * k), w, glyph, 1.0);
             }
         }
     }
@@ -1205,15 +1290,40 @@ fn show_question(windows: &Windows, text: &str, until: Instant, at: Point, scale
     let shape = inner(&Rect::new(0, 0, layout.width, layout.height));
     surface.fill_down(&shape, rgb(50, 53, 61), rgb(14, 15, 19));
     let badge = (f64::from(margin + s(44)), f64::from(margin + s(44)));
-    surface.line(badge, badge, 44.0 * k, AMBER, 0.2);
-    let stroke = ((badge.0, badge.1 - 8.5 * k), (badge.0, badge.1 + 2.0 * k));
-    surface.line(stroke.0, stroke.1, 3.2 * k, AMBER, 1.0);
-    let point = (badge.0, badge.1 + 8.5 * k);
-    surface.line(point, point, 3.6 * k, AMBER, 1.0);
+    let (x, y) = badge;
+    let by = |dx: f64, dy: f64| (x + dx * k, y + dy * k);
+    let w = 1.8 * k;
+    if text.starts_with(dp_core::platform::LASTING_QUESTION) {
+        // Two links of a chain: something is being connected.
+        let glyph = rgb(143, 208, 255);
+        surface.line(badge, badge, 44.0 * k, SKY, 0.22);
+        for (from, to) in [
+            (by(-6.0, 6.0), by(-1.5, 1.5)),
+            (by(1.5, -1.5), by(6.0, -6.0)),
+        ] {
+            surface.line(from, to, 8.0 * k, glyph, 1.0);
+            surface.line(from, to, 4.4 * k, rgb(40, 62, 92), 1.0);
+        }
+        surface.line(by(-2.6, 2.6), by(2.6, -2.6), w, glyph, 1.0);
+    } else if text.contains("deletes or discards") {
+        // A bin.
+        surface.line(badge, badge, 44.0 * k, RED, 0.22);
+        surface.line(by(-7.0, -5.0), by(7.0, -5.0), w, RED, 1.0);
+        surface.line(by(-2.4, -8.0), by(2.4, -8.0), w, RED, 1.0);
+        surface.line(by(-5.2, -5.0), by(-4.2, 8.0), w, RED, 1.0);
+        surface.line(by(5.2, -5.0), by(4.2, 8.0), w, RED, 1.0);
+        surface.line(by(-4.2, 8.0), by(4.2, 8.0), w, RED, 1.0);
+        surface.line(by(-1.8, -1.2), by(-1.8, 4.4), w, RED, 1.0);
+        surface.line(by(1.8, -1.2), by(1.8, 4.4), w, RED, 1.0);
+    } else {
+        surface.line(badge, badge, 44.0 * k, AMBER, 0.2);
+        surface.line(by(0.0, -8.5), by(0.0, 2.0), 3.2 * k, AMBER, 1.0);
+        surface.line(by(0.0, 8.5), by(0.0, 8.5), 3.6 * k, AMBER, 1.0);
+    }
     let clock = Rect::new(layout.width - s(60), s(25), layout.width - s(22), s(63));
     let ring = boxed(&inner(&clock));
     let ring_middle = (f64::midpoint(ring.0, ring.2), f64::midpoint(ring.1, ring.3));
-    surface.ring(ring_middle, 17.5 * k, 2.5 * k, AMBER, false);
+    surface.ring(ring_middle, 17.5 * k, 2.5 * k, AMBER, Half::Whole);
     surface.round(boxed(&inner(&layout.pane)), 18.0 * k, TEXT, 0.07);
     surface.round(boxed(&inner(&layout.deny)), 99.0 * k, TEXT, 0.12);
     surface.round(boxed(&inner(&layout.allow)), 99.0 * k, TEXT, 1.0);

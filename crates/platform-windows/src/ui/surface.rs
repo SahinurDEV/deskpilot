@@ -40,6 +40,13 @@ pub struct Edge {
     pub drop: f64,
 }
 
+#[derive(Clone, Copy)]
+pub enum Half {
+    Whole,
+    Upper,
+    Lower,
+}
+
 pub struct Surface {
     dc: HDC,
     bitmap: HGDIOBJ,
@@ -205,14 +212,14 @@ impl Surface {
         });
     }
 
-    /// A circle line, or with `lower` only its lower half.
+    /// A circle line, or only one half of it.
     pub fn ring(
         &mut self,
         middle: (f64, f64),
         radius: f64,
         width: f64,
         color: COLORREF,
-        lower: bool,
+        part: Half,
     ) {
         let reach = radius + width;
         let bounds = (
@@ -222,7 +229,12 @@ impl Surface {
             middle.1 + reach,
         );
         self.paint(bounds, color, |x, y| {
-            if lower && y < middle.1 {
+            let left_out = match part {
+                Half::Whole => false,
+                Half::Upper => y > middle.1,
+                Half::Lower => y < middle.1,
+            };
+            if left_out {
                 return 0.0;
             }
             let away = ((x - middle.0).hypot(y - middle.1) - radius).abs();

@@ -20,6 +20,7 @@ workspace = true
 features = [
     "Foundation",
     "Graphics_Capture",
+    "Media_SpeechRecognition",
     "Graphics_DirectX_Direct3D11",
     "Wdk_System_SystemServices",
     "Win32_Foundation",

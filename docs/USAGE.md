@@ -42,10 +42,15 @@ Tips that make it faster and more reliable:
 
 ## Speaking instead of typing
 
-Press **Ctrl+Alt+V**, or **Speak** in the panel. The panel opens, Windows'
-voice typing starts, and what you say appears in the panel's field. When you
-pause for about two seconds it is sent to the AI as your instruction. Press
-Speak again to cancel; after 30 seconds of silence it stops by itself.
+Press **Ctrl+Alt+V**, or the microphone button in the bar. The bar opens
+and what you say appears in its field. When you pause for about two seconds
+it is sent to the AI as your instruction. Press the microphone again to
+cancel; after 30 seconds of silence it stops by itself.
+
+DeskPilot listens through the speech recognition that is part of Windows.
+For that, **Settings > Privacy & security > Speech > Online speech
+recognition** must be on. While it is off, DeskPilot opens Windows' voice
+typing instead (the small window that Win+H shows), and tells you so once.
 
 - The AI client must be in a DeskPilot session and waiting for your next
   instruction (ask it once: "use deskpilot and wait for my instructions").
